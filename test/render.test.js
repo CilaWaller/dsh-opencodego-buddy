@@ -6,6 +6,19 @@ import vm from 'node:vm'
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
 /**
+ * Local calendar day `offset` days before today, in the ledger's day-key
+ * format. The usage fixture is pinned relative to today so the chart window
+ * assertions do not rot as the calendar moves past a hard-coded date.
+ */
+function dayKey(offset) {
+  const d = new Date()
+  d.setDate(d.getDate() - offset)
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${mm}-${dd}`
+}
+
+/**
  * A renderer small enough to trust and complete enough to catch real bugs:
  * function components with per-instance hook storage, a re-render on every
  * state update, and effects that run once when their deps change. Its job is
@@ -201,15 +214,15 @@ function remoteStubs() {
           { id: 'nvidia', calls: 32, input: 3_400, output: 8_900, reasoning: 1_100, failed: 2, tps: 52, avgTtft: 790 },
         ],
         days: [
-          { day: '2026-11-30', total: 900, providers: { 'opencode-go': { input: 500, output: 300, calls: 4, failed: 0 } }, models: [] },
-          { day: '2026-12-01', total: 4_200, providers: { nvidia: { input: 1_000, output: 3_000, calls: 7, failed: 0 } }, models: [] },
-          { day: '2026-12-02', total: 0, providers: {}, models: [] },
-          { day: '2026-12-03', total: 15_600, providers: { 'opencode-go': { input: 6_000, output: 9_000, calls: 22, failed: 1 } }, models: [] },
-          { day: '2026-12-04', total: 8_100, providers: { nvidia: { input: 2_400, output: 5_400, calls: 15, failed: 0 } }, models: [] },
-          { day: '2026-12-05', total: 2_300, providers: { 'opencode-go': { input: 700, output: 1_500, calls: 9, failed: 0 } }, models: [] },
+          { day: dayKey(5), total: 900, providers: { 'opencode-go': { input: 500, output: 300, calls: 4, failed: 0 } }, models: [] },
+          { day: dayKey(4), total: 4_200, providers: { nvidia: { input: 1_000, output: 3_000, calls: 7, failed: 0 } }, models: [] },
+          { day: dayKey(3), total: 0, providers: {}, models: [] },
+          { day: dayKey(2), total: 15_600, providers: { 'opencode-go': { input: 6_000, output: 9_000, calls: 22, failed: 1 } }, models: [] },
+          { day: dayKey(1), total: 8_100, providers: { nvidia: { input: 2_400, output: 5_400, calls: 15, failed: 0 } }, models: [] },
+          { day: dayKey(0), total: 2_300, providers: { 'opencode-go': { input: 700, output: 1_500, calls: 9, failed: 0 } }, models: [] },
         ],
         hours: Array.from({ length: 24 }, (_, hour) => ({
-          day: '2026-12-05',
+          day: dayKey(0),
           hour,
           total: hour === 10 ? 1_200 : hour === 14 ? 800 : 0,
           providers: hour === 10
@@ -402,7 +415,7 @@ test('render: the chart switches span and draws one bar per bucket', async () =>
   await settle()
   const titles = bars().map((bar) => bar.props.title).filter(Boolean)
   assert.equal(titles.length, 14, 'each day bar carries its own title')
-  assert.ok(titles.some((title) => /2026-12-0[34]/.test(title)), 'the busiest day is labelled')
+  assert.ok(titles.some((title) => title.includes(dayKey(2))), 'the busiest day is labelled')
 })
 
 /** Click a segmented-control button by its label. */
