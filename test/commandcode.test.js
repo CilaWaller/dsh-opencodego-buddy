@@ -131,7 +131,7 @@ function fakeRelay({ models = [], probe = () => response(200, { choices: [] }) }
       if (!target.endsWith('/chat/completions')) throw new Error(`unexpected URL ${target}`)
       const body = init.body ? JSON.parse(init.body) : {}
       const tokenParam = body.max_tokens === undefined ? 'max_completion_tokens' : 'max_tokens'
-      probed.push({ id: body.model, tokenParam })
+      probed.push({ id: body.model, tokenParam, headers: init.headers })
       return verdict(body.model, body, init)
     },
   }
@@ -209,6 +209,33 @@ test('commandcode: a forced run probes every advertised model and writes only 2x
     // Both routes live in the same llm-pi-ai row; touching one must not drop
     // the other's providers.
     assert.deepEqual(state.override.providers['opencode-go'], otherRoute)
+  })
+})
+
+// ── the required session header ───────────────────────────────────────────
+
+test('commandcode: every probe carries one CommandCode-Session-Id per pass', async () => {
+  await inScratchDir(async (dir) => {
+    const mod = await loadCommandCode(dir)
+    const route = { api: 'openai-completions', baseURL: 'https://cc.example/v1', models: [] }
+    const relay = fakeRelay({
+      models: [{ id: 'cc/a' }, { id: 'cc/b' }, { id: 'cc/c' }],
+      probe: () => response(200, { choices: [] }),
+    })
+    const { mounted } = mountFor(mod, { route, relay })
+
+    await mounted.run({ trigger: 'test', force: true })
+    const first = relay.probed.map((p) => p.headers?.['CommandCode-Session-Id'])
+    assert.equal(first.length, 3)
+    assert.ok(first.every((v) => typeof v === 'string' && v.length > 0),
+      'every inference request sends a session id (400 session_id_required otherwise)')
+    assert.equal(new Set(first).size, 1, 'one value per pass, like one value per conversation')
+
+    await mounted.run({ trigger: 'test', force: true })
+    const second = relay.probed.slice(3).map((p) => p.headers?.['CommandCode-Session-Id'])
+    assert.equal(second.length, 3)
+    assert.equal(new Set(second).size, 1)
+    assert.notEqual(second[0], first[0], 'a new pass starts a new conversation id')
   })
 })
 

@@ -20,6 +20,7 @@
  * cannot take the other's cache down with it.
  */
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
@@ -362,7 +363,7 @@ export function mountCommandCode(ctx, { relay, version = '0.0.0', log, editRoute
   }
 
   /** One probe attempt with an explicit token-limit parameter name. */
-  async function probeOnce(key, base, id, signal, tokenParam) {
+  async function probeOnce(key, base, id, signal, tokenParam, session) {
     const started = Date.now()
     try {
       const res = await relay.fetch(`${base}/chat/completions`, {
@@ -372,6 +373,11 @@ export function mountCommandCode(ctx, { relay, version = '0.0.0', log, editRoute
           authorization: `Bearer ${key}`,
           accept: 'application/json',
           'user-agent': userAgent,
+          // Command Code requires one session id per conversation on the
+          // inference endpoints (400 `session_id_required` otherwise, from
+          // 2026-12-23 on GOAT/Pro/Max). Probes are not a conversation, but a
+          // stable id per run keeps them routable and cache-affine within it.
+          'CommandCode-Session-Id': session,
         },
         body: JSON.stringify({
           model: id,
@@ -410,11 +416,11 @@ export function mountCommandCode(ctx, { relay, version = '0.0.0', log, editRoute
    * failure stays `soft`, because a request-shape complaint is not a model
    * verdict.
    */
-  async function probe(key, base, id, signal) {
-    let result = await probeOnce(key, base, id, signal, PROBE_TOKEN_PARAMS[0])
+  async function probe(key, base, id, signal, session) {
+    let result = await probeOnce(key, base, id, signal, PROBE_TOKEN_PARAMS[0], session)
     if (result.status !== 400 || !PARAM_REJECTION_RE.test(result.note)) return result
     for (const tokenParam of PROBE_TOKEN_PARAMS.slice(1)) {
-      result = await probeOnce(key, base, id, signal, tokenParam)
+      result = await probeOnce(key, base, id, signal, tokenParam, session)
       if (result.kind === 'ok') return result
       if (result.status !== 400 || !PARAM_REJECTION_RE.test(result.note)) return result
     }
@@ -591,6 +597,9 @@ export function mountCommandCode(ctx, { relay, version = '0.0.0', log, editRoute
     running = true
     const abortController = new AbortController()
     activeAbort = abortController
+    // One session id for the whole pass: every probe in it shares the value,
+    // as the API asks for one id per conversation.
+    const probeSession = randomUUID()
     const started = Date.now()
     pushLog('info', `探活开始（${trigger}${force ? '，强制全量' : ''}）`)
     /** Set once the route exists; a missing route must not write a state file. */
@@ -705,7 +714,7 @@ export function mountCommandCode(ctx, { relay, version = '0.0.0', log, editRoute
           cursor += 1
           if (index >= queue.length) return
           const id = queue[index]
-          const r = await probe(key, base, id, timeoutSignal(PROBE_TIMEOUT_MS, abortController.signal))
+          const r = await probe(key, base, id, timeoutSignal(PROBE_TIMEOUT_MS, abortController.signal), probeSession)
           if (abortController.signal.aborted) return
           if (r.status === 401) {
             authFailed = true
