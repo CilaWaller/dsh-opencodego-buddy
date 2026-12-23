@@ -208,10 +208,11 @@ const patterns = [
   [/\b[A-Za-z]:\\?Users?\\[^\s'"]+/i, 'an absolute home path'],
   [/[\w.+-]+@[\w-]+\.[\w.]+/, 'an email address'],
 ]
-// The owner name is legitimate in exactly two places: the listing metadata
-// (which names the repository) and the LICENSE copyright line. Anywhere else
-// it would be a stray personal detail.
-const OWNER_ALLOWED = new Set(['awesome-entry.yml', 'LICENSE'])
+// The owner name is legitimate in exactly three places: the listing metadata
+// (which names the repository), the LICENSE copyright line, and the public
+// repository URL npm stores in package.json. Anywhere else it would be a
+// stray personal detail.
+const OWNER_ALLOWED = new Set(['awesome-entry.yml', 'LICENSE', 'package.json'])
 const textFiles = []
 const walk = (dir) => {
   for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
