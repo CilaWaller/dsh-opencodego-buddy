@@ -148,6 +148,7 @@ function remoteStubs() {
   return {
     'remote.ogrefresh': {
       status: async () => ({
+        version: '9.9.9',
         running: false,
         progress: null,
         logs: [
@@ -348,6 +349,7 @@ test('render: all five pages mount and render content without throwing', async (
   }
 
   // The balance belongs to the log page only.
+  assert.ok(seen['OC'].includes('v9.9.9'), 'the card header shows the plugin version beside the title')
   assert.ok(seen['OC'].includes('订阅余额') && !seen['刷新'].includes('订阅余额'),
     'the balance stays on the model list page')
   // The usage page counts traffic, and says it is not the subscription balance.

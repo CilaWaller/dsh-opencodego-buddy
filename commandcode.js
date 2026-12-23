@@ -13,7 +13,7 @@
  * already worked through a transient failure, and writes the survivors back
  * through `configEditor`. The auto-refresh schedule itself lives in the
  * opencode-go half (`index.js`) and drives this run too, so the two routes share
- * one schedule, one sidebar entry and one settings card.
+ * one schedule and one settings card.
  *
  * State is persisted separately from the opencode-go file
  * (`~/.dsh/commandcode-buddy-state.json`) so a corrupt catalog on one route

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.6
+
+- **设置页显示插件版本**：设置卡标题「模型目录刷新」右侧显示版本徽标（如 `v1.15.6`）。版本经宿主 `status()` 快照下发，值来自运行时读取的 `package.json`，不在客户端写死，升级后不会与显示脱节。
+- **插件介绍同步现状**：`package.json`、双语 locale、awesome-entry、README 与 INSTALL 统一为三条路由的描述，补上 Command Code 每轮探活共用的 `CommandCode-Session-Id`，并删除 1.15.4 已移除的侧栏入口说法。
+- 测试 168 项。
+
 ## 1.15.5
 
 - **Command Code 会话 ID**：探活请求现在带 `CommandCode-Session-Id` 头（每轮刷新生成一个 UUID，整轮所有探活共用）。Command Code 从 2026-12-23 起要求推理端点带会话 ID，缺失时返回 400 `session_id_required`；插件把 400 判为模型级失败，不修就会把全部 CC 模型标成不可用并移出目录。

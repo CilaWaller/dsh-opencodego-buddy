@@ -10,9 +10,11 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
 function fakeCtx(services, routes) {
   const override = { providers: routes }
@@ -134,6 +136,7 @@ test('one refresh probes and writes both subscription routes', async () => {
       await waitIdle(service)
 
       const status = service.status()
+      assert.equal(status.version, pkg.version, 'the settings card can show the shipped version')
       assert.equal(status.lastResult && status.lastResult.ok, true, 'the opencode-go pass completed')
       assert.ok(status.commandcode, 'status carries the Command Code snapshot')
       assert.equal(status.commandcode.lastRun.ok, true, 'the Command Code pass completed')

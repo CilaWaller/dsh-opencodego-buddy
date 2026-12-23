@@ -1,8 +1,8 @@
 {
   "name": "opencodego-buddy",
-  "version": "1.15.5",
+  "version": "1.15.6",
   "private": true,
-  "description": "DeepSeek Harness（DSH）插件：让 opencode-go / commandcode / nvidia 可用模型列表保持最新。逐模型探活，把真正能对话的写回 llm-pi-ai 路由，支持自动刷新计划；一张设置卡包含模型目录勾选保存、订阅余额与账户信息、会话头注入与本地用量账本（真实对话 token 与实测解码速度）。",
+  "description": "DeepSeek Harness（DSH）插件：让 opencode-go / commandcode / nvidia 可用模型列表保持最新。逐路由、逐模型探活，把真正能对话的写回 llm-pi-ai 路由，支持自动刷新计划；Command Code 每轮探活共用一个 CommandCode-Session-Id。一张设置卡包含模型目录勾选保存、订阅余额与账户信息、会话头注入与本地用量账本（真实对话 token 与实测解码速度）。",
   "type": "module",
   "main": "index.js",
   "exports": {

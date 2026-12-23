@@ -1798,6 +1798,9 @@ export function apply(ctx) {
             }
           : null
       return {
+        // The version is read from package.json once and rides every status
+        // snapshot, so the settings card can show it without a second method.
+        version: PKG_VERSION,
         running: busy,
         progress: shownProgress,
         excluded: [...ogExcluded],

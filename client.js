@@ -10,16 +10,16 @@
  *                     the same refresh run and the same auto-refresh schedule;
  *   3. NVIDIA       — one-button probe, with the measured decode rate beside
  *                     the latency of each model;
- *   4. Refresh      — the auto-refresh schedule, the sidebar entry switch, and a
- *                     compact session-header block;
+ *   4. Refresh      — the auto-refresh schedule and a compact session-header
+ *                     block;
  *   5. Usage        — local usage of all three routes: route cards, today's
  *                     numbers, a bar chart, and the per-model speed table.
  *
  * All work lives in the host services `ctx.get('remote.ogrefresh')` and
  * `ctx.get('remote.nvprobe')`; this module only renders and drives them. The
  * Command Code page deliberately has no Remote namespace of its own: its
- * snapshot rides `ogrefresh.status()` because it shares that page's refresh
- * button and schedule. The card header carries one primary action per tab —
+ * snapshot rides `ogrefresh.status()` because it shares that page's status
+ * poll and schedule. The card header carries one primary action per tab —
  * refresh/cancel on the two model pages, the probe on the NVIDIA page, nothing
  * on the others — because an action belongs to the route it acts on and a
  * schedule starts nothing. Polling is 300ms while a refresh runs and 3s when
@@ -741,7 +741,8 @@ window.__ModuleLoader__.load({
 .ogr-card{border:.5px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-1));box-sizing:border-box;width:100%;max-width:none}
 .ogr-head{align-items:flex-start;gap:12px;padding:12px 16px;display:flex;flex-wrap:wrap}
 .ogr-headText{flex-direction:column;flex:1;gap:6px;min-width:220px;display:flex}
-.ogr-name{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:22px;margin:0}
+.ogr-name{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:22px;margin:0;display:flex;align-items:center;gap:8px}
+.ogr-version{color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-3);border-radius:999px;padding:1px 7px;font-size:11px;font-weight:500;line-height:16px;font-variant-numeric:tabular-nums}
 .ogr-desc{color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;margin:0;min-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* While work runs, this same line carries the live status. It is the one line
    that is on screen whichever tab is open, so the status does not need to be
@@ -2716,7 +2717,10 @@ function QuotaCards() {
         h('div', { className: 'ogr-card' },
           h('div', { className: 'ogr-head' },
             h('div', { className: 'ogr-headText' },
-              h('h2', { className: 'ogr-name' }, T.title),
+              h('h2', { className: 'ogr-name' }, T.title,
+                status.version
+                  ? h('span', { className: 'ogr-version' }, `v${status.version}`)
+                  : null),
               h('p', { className: 'ogr-desc', 'data-busy': liveBusy ? '1' : '0', title: descText }, descText),
               h('div', {
                 className: 'ogr-progress',

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "OpenCode Go 模型目录刷新",
-    "description": "DeepSeek Harness 插件：让 opencode-go、commandcode 与 nvidia 可用模型列表保持最新。在「设置 → 模型目录刷新」的一张卡片里：「日志」页显示刷新过程、可勾选保存的模型表与三条订阅余额；「Command Code」页有独立日志、模型表、订阅余额与账户信息；「NVIDIA」页一键探活全部模型并按实测速度标注；「刷新」页设定自动刷新计划、侧栏入口与会话头；「用量」页统计本机经这三条路由发出的真实对话、逐模型 token 与实测解码速度。",
+    "description": "DeepSeek Harness 插件：让 opencode-go、commandcode 与 nvidia 可用模型列表保持最新。在「设置 → 模型目录刷新」的一张卡片里：「日志」页显示刷新过程、可勾选保存的模型表与三条订阅余额；「Command Code」页有独立日志、模型表、订阅余额与账户信息，每轮探活共用一个 CommandCode-Session-Id；「NVIDIA」页一键探活全部模型并按实测速度标注；「刷新」页设定自动刷新计划与会话头；「用量」页统计本机经这三条路由发出的真实对话、逐模型 token 与实测解码速度。",
     "detail": "docs/DETAIL.md"
   }
 }

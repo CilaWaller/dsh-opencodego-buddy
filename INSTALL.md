@@ -1,6 +1,6 @@
-# opencodego-buddy 安装说明（换电脑用）v1.15.5
+# opencodego-buddy 安装说明（换电脑用）v1.15.6
 
-让你的 **opencode-go / commandcode / nvidia 可用模型列表保持最新**：按订阅模型逐个探活，把真正能对话的写回 `llm-pi-ai` 路由，并按计划自动刷新；同一张设置卡里还有会话头注入与本地用量账本。
+让你的 **opencode-go / commandcode / nvidia 可用模型列表保持最新**：按订阅模型逐个探活，把真正能对话的写回 `llm-pi-ai` 路由，并按计划自动刷新；同一张设置卡里还有会话头注入（含 Command Code 的按轮会话 ID）与本地用量账本。
 
 这个插件以“自包含”方式分发：插件代码会复制到目标电脑的 DSH profile 内部，不依赖开发目录。安装脚本只复制运行时必需的文件，源码里的测试目录不会一起进去。
 
@@ -12,7 +12,7 @@
 - **「用量」页签**：统计本机经 `opencode-go`、`commandcode` 与 `nvidia` 三条路由发出的**真实对话**——路由卡、今日统计、时/天/周柱状图、按模型的 token 与实测速度。数据来自宿主对每次流式调用的包装，**这个页面不向上游发任何请求**，探活请求按构造不计入，所以没有合成数字。
 - **省流量的刷新策略**：opencode-go 与 commandcode 都按目录指纹复用上次结果；失败项有负缓存；目录没变化时跳过配置写入。手动刷新会强制全量探活。NVIDIA 段不缓存复用，按钮的含义就是「现在重测一遍」。
 - **实时刷新日志**：按增量拉取，显示拉取列表、探活结果、排除原因和写入结果。
-- **会话头注入**：为 open / opencode / opencode-go 的 LLM 流请求注入 `x-opencode-session`，保持提示缓存。默认 `uuid` 模式（不把 DSH 内部会话 id 发给 relay）。
+- **会话头注入**：为 open / opencode / opencode-go 的 LLM 流请求注入 `x-opencode-session`，保持提示缓存。默认 `uuid` 模式（不把 DSH 内部会话 id 发给 relay）。Command Code 的探活则每轮生成一个 UUID 作为 `CommandCode-Session-Id` 发送（该端点自 2026-12-23 起强制要求）。
 - **剩余额度显示**：「OpenCode Go」页下方显示滚动 / 每周 / 每月三个窗口的剩余百分比和距下次重置的倒计时（侧栏额度条已移除，设置页是唯一的额度视图）。
 - **设置持久化**：自动刷新规则、目录缓存和负缓存写入 `~/.dsh/opencodego-buddy-state.json`；Command Code 的目录缓存与探活结果写入 `~/.dsh/commandcode-buddy-state.json`；NVIDIA 的探活结果与延迟写入 `~/.dsh/nvidia-buddy-state.json`；用量账本写入 `~/.dsh/opencodego-buddy-usage.json`，重启 DSH 后都不会丢。
 
