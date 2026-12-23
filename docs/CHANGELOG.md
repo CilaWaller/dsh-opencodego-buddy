@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.7
+
+- **发布到 npm**：移除 `private`，补上 `license`、`repository`、`publishConfig` 与 `keywords` 元数据；包名为 `opencodego-buddy`（无 scope）。`files` 清单保持不变，仍只收运行时文件与文档。
+- 测试 168 项。
+
 ## 1.15.6
 
 - **设置页显示插件版本**：设置卡标题「模型目录刷新」右侧显示版本徽标（如 `v1.15.6`）。版本经宿主 `status()` 快照下发，值来自运行时读取的 `package.json`，不在客户端写死，升级后不会与显示脱节。
