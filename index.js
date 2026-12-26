@@ -36,6 +36,7 @@ import {
   classifyStatus,
   fingerprintModels,
   isNonEmpty,
+  markRetired,
   modelSignature,
   planCatalog,
   sanitizeAdvertised,
@@ -1196,12 +1197,27 @@ export function apply(ctx) {
       const usableIds = ids.filter((id) => usable.has(id)
         && !(pruned[id] && pruned[id].hard && pruned[id].until > completedAt))
 
+      // A model the provider retired from /models must not keep the green ok
+      // verdict from the day it last answered: mark every state entry that is
+      // no longer advertised as excluded so the panel can say "已不在订阅列表"
+      // instead of showing a dead model as usable forever.
+      const advertisedSet = new Set(ids)
+      const retired = markRetired(ogModelStates, ids, runStamp)
+      ogModelStates = retired.states
+      if (retired.retired.length > 0) {
+        pushLog('info', `${retired.retired.length} 个模型已不在订阅列表，标记为排除：${retired.retired.join(', ')}`)
+      }
+
       progress = { phase: 'writing', done: total, total }
       pushLog('info', `探活完成：可用 ${usableIds.length}，排除 ${ids.length - usableIds.length}，正在核对配置…`)
 
       // Reader-unchecked ids stay out of the catalog but keep their verdicts:
       // re-checking one later restores it without a re-probe.
-      const keptUsable = usableIds.filter((id) => !ogExcluded.includes(id))
+      // The advertised filter is belt-and-braces: usableIds is built from `ids`
+      // above, but a stale usableIds written by an older code path (e.g. a
+      // selection saved while a retired id still held an ok verdict) must not
+      // leak a dead model into the catalog either.
+      const keptUsable = usableIds.filter((id) => advertisedSet.has(id) && !ogExcluded.includes(id))
       const write = await writeOgCatalog(keptUsable)
 
       catalogCache = { fingerprint, usableIds: keptUsable, at: completedAt }
@@ -1314,17 +1330,30 @@ export function apply(ctx) {
       const id = typeof item === 'string' ? item : item && item.id
       if (isNonEmpty(id)) existingById.set(String(id), item)
     }
-    const models = keptIds
-      .map((id) => {
-        const prev = existingById.get(id)
-        // An entry that is already configured is the only trustworthy source
-        // of hand-tuned capacities and compat flags; rebuilding it from
-        // `/models` silently dropped them (the README promised otherwise).
-        if (prev && typeof prev === 'object') return { ...prev, id }
-        return toModel(byId.get(id))
-      })
-      .filter((m) => isNonEmpty(m.id))
-    if (models.length === 0) throw new Error('没有可用模型，拒绝写入空目录')
+      const models = keptIds
+        .map((id) => {
+          const prev = existingById.get(id)
+          // An entry that is already configured is the only trustworthy source
+          // of hand-tuned capacities and compat flags; rebuilding it from
+          // `/models` silently dropped them (the README promised otherwise).
+          // The display name is not a capacity, though: it follows the latest
+          // /models record, so a version bump inside the name (e.g. "… 1017" →
+          // "… 1214") propagates instead of freezing at the first write.
+          if (prev && typeof prev === 'object') {
+            const adv = byId.get(id)
+            const name = adv && isNonEmpty(adv.name) ? String(adv.name) : prev.name
+            return name === prev.name ? { ...prev, id } : { ...prev, id, name }
+          }
+          return toModel(byId.get(id))
+        })
+        .filter((m) => isNonEmpty(m.id))
+      // A kept id with neither a config entry nor an advertised record maps to
+      // an empty id and is dropped above; say so instead of shrinking silently.
+      const dropped = keptIds.filter((id) => !existingById.has(id) && !byId.has(id))
+      if (dropped.length > 0) {
+        pushLog('warn', `以下模型不在最新订阅列表且无配置记录，已跳过写入：${dropped.join(', ')}`)
+      }
+      if (models.length === 0) throw new Error('没有可用模型，拒绝写入空目录')
 
     // The route is a subscription gateway, not an installed pi-ai provider:
     // ids the catalog has never seen cannot inherit its protocol or endpoint,
@@ -1743,14 +1772,24 @@ export function apply(ctx) {
     async applyCatalog(scope, ids) {
       const key = String(scope ?? '')
       if (key === 'og') {
-        const known = new Set([
-          ...Object.entries(ogModelStates)
-            .filter(([, st]) => st && st.kind === 'ok')
-            .map(([id]) => id),
-          ...(catalogCache?.usableIds || []),
-        ])
-        const selected = (Array.isArray(ids) ? ids : [])
-          .filter((id) => typeof id === 'string' && known.has(id))
+        // Only ids the provider still advertises — or that are already in the
+        // route config — may be written back. A stale `ok` verdict from a
+        // retired model must not resurrect it into the catalog (the selection
+        // UI lists known ids, so a request can legitimately contain one).
+        const known = new Set(lastAdvertised.map((m) => String(m.id)))
+        try {
+          const { route } = findRouteEntry()
+          for (const m of Array.isArray(route.models) ? route.models : []) {
+            const id = typeof m === 'string' ? m : m && m.id
+            if (isNonEmpty(id)) known.add(String(id))
+          }
+        } catch { /* route may not exist yet */ }
+        const requested = (Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string')
+        const selected = requested.filter((id) => known.has(id))
+        const stale = requested.filter((id) => !known.has(id))
+        if (stale.length > 0) {
+          pushLog('warn', `已忽略不在当前订阅列表中的选择：${stale.join(', ')}`)
+        }
         if (selected.length === 0) throw new Error('没有可写入的模型：请先探活出可用模型')
         ogExcluded = sanitizeExcluded([...known].filter((id) => !selected.includes(id)))
         const write = await writeOgCatalog(selected)

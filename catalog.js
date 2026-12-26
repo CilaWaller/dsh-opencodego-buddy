@@ -115,6 +115,27 @@ export function planCatalog({
   return { probe, carry, skipped, trusted }
 }
 
+/**
+ * Mark state entries for ids the provider no longer advertises.
+ *
+ * A retired model must not keep the `ok` verdict from the day it last
+ * answered — the panel would show it as usable forever. The entry is kept
+ * (so its place in the list is explained) but turned into `excluded` with a
+ * note, instead of being silently dropped or left green. Returns the updated
+ * map plus the retired ids so the caller can log the change.
+ */
+export function markRetired(states, advertisedIds, at = Date.now()) {
+  const advertised = new Set(advertisedIds)
+  const out = { ...(states || {}) }
+  const retired = []
+  for (const id of Object.keys(out)) {
+    if (advertised.has(id)) continue
+    out[id] = { ...(out[id] || {}), kind: 'excluded', status: 0, note: '已不在订阅列表', ms: 0, at }
+    retired.push(id)
+  }
+  return { states: out, retired }
+}
+
 /** Build a model entry from one /models record. */
 export function toModel(m) {
   const inputs = Array.isArray(m?.modalities?.input) ? m.modalities.input : []
