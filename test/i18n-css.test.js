@@ -59,7 +59,7 @@ test('i18n: no key is defined that the pages never read', () => {
   const read = new Set([...client.matchAll(/\bT\.([A-Za-z][A-Za-z0-9_]*)/g)].map((m) => m[1]))
   // The quota block indexes its three windows by variable (`T[key]`, `T[s.k]`),
   // which the dot-sweep above cannot see; they are read.
-  for (const key of ['rolling', 'weekly', 'monthly']) read.add(key)
+  for (const key of ['rolling', 'weekly', 'monthly', 'providerMin', 'providerMax']) read.add(key)
   // A dictionary entry nobody reads is copy that will silently rot: the
   // translation drifts, the page never changes, and the next reader trusts it.
   //

@@ -20,6 +20,7 @@ import {
 import * as nvidiaModule from '../nvidia.js'
 import { METHODS, METHOD_NAMES } from '../methods.js'
 import { NV_METHODS, NV_METHOD_NAMES } from '../nv-methods.js'
+import { FREE_METHODS, FREE_METHOD_NAMES } from '../free-methods.js'
 import { TYPERT } from '../typert.host.js'
 
 // ── classification ────────────────────────────────────────────────────────
@@ -179,9 +180,11 @@ test('typert: one manifest carries both namespaces, ids unique', () => {
   for (const invocation of TYPERT.invocations) {
     byNamespace.set(invocation.namespace, (byNamespace.get(invocation.namespace) ?? 0) + 1)
   }
-  assert.deepEqual([...byNamespace.keys()].sort(), ['nvprobe', 'ogrefresh'])
+  assert.deepEqual([...byNamespace.keys()].sort(), ['amdprobe', 'nvprobe', 'ogrefresh', 'snprobe'])
   assert.equal(byNamespace.get('ogrefresh'), METHODS.length)
-  assert.equal(byNamespace.get('nvprobe'), NV_METHODS.length)
+  assert.equal(byNamespace.get('nvprobe'), FREE_METHODS.length)
+  assert.equal(byNamespace.get('amdprobe'), FREE_METHODS.length)
+  assert.equal(byNamespace.get('snprobe'), FREE_METHODS.length)
 })
 
 test('typert: each namespace targets its own service', () => {
@@ -189,7 +192,7 @@ test('typert: each namespace targets its own service', () => {
     if (invocation.namespace === 'ogrefresh') {
       assert.equal(invocation.service, 'ogRefreshPanel')
     } else {
-      assert.equal(invocation.service, 'nvProbePanel')
+      assert.match(invocation.service, /ProbePanel$/)
     }
   }
 })
@@ -198,7 +201,7 @@ test('typert: each namespace targets its own service', () => {
 
 test('contract: every declared method is implemented by its service', () => {
   const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  const nvidiaSource = readFileSync(new URL('../nvidia.js', import.meta.url), 'utf8')
+  const freeSource = readFileSync(new URL('../free-probe.js', import.meta.url), 'utf8')
 
   const serviceBody = (text) => {
     const start = text.indexOf('const service = {')
@@ -213,8 +216,8 @@ test('contract: every declared method is implemented by its service', () => {
     assert.match(og, new RegExp(`\\n    (?:async )?${name}(?:\\(|,|:)`),
       `ogRefreshPanel does not implement ${name}`)
   }
-  const nv = serviceBody(nvidiaSource)
-  for (const name of NV_METHOD_NAMES) {
+  const nv = serviceBody(freeSource)
+  for (const name of FREE_METHOD_NAMES) {
     assert.match(nv, new RegExp(`\\n    (?:async )?${name}(?:\\(|,|:)`),
       `nvProbePanel does not implement ${name}`)
   }
@@ -226,7 +229,8 @@ test('contract: the client declares exactly both host method tables', () => {
     .map((m) => m[1])
     .sort()
   assert.deepEqual(declared('desc'), [...METHOD_NAMES].sort())
-  assert.deepEqual(declared('nvDesc'), [...NV_METHOD_NAMES].sort())
+  assert.match(client, /\['refresh', 'status', 'applySelection'\]\.map\(\(method\) => freeDesc\(ns, service, method\)\)/)
+  assert.deepEqual(['refresh', 'status', 'applySelection'].sort(), [...FREE_METHOD_NAMES].sort())
 })
 
 test('contract: both namespaces mount in ONE contribution', () => {
@@ -237,7 +241,7 @@ test('contract: both namespaces mount in ONE contribution', () => {
   const mounts = [...client.matchAll(/ctx\.remote\.\$mount\(([A-Za-z0-9_]+)\)/g)].map((m) => m[1])
   assert.deepEqual(mounts, ['MOUNT_CONTRIBUTION'], 'exactly one $mount call')
   assert.match(client, /\.\.\.REMOTE_CONTRIBUTION\.descriptors/)
-  assert.match(client, /nvDesc\('refresh'\),\s*nvDesc\('status'\),/)
+  assert.match(client, /\['nvprobe', 'nvProbePanel'\][\s\S]*?\['refresh', 'status', 'applySelection'\]\.map\(\(method\) => freeDesc\(ns, service, method\)\)/)
 })
 
 test('contract: the page is registered before and independently of the mount', () => {
@@ -252,7 +256,7 @@ test('contract: the page is registered before and independently of the mount', (
 
 test('contract: the host mounts the nvidia service beside opencode-go', () => {
   const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  assert.match(source, /mountNvidia\(ctx, \{/)
+  assert.match(source, /mountFreeProbe\(ctx, \{/)
   assert.match(source, /const NVIDIA_SERVICE_KEY = 'nvProbePanel'/)
   assert.match(source, /const NVIDIA_NAMESPACE = 'nvprobe'/)
   // A failed NVIDIA mount must not take the opencode-go half down with it.
@@ -263,10 +267,10 @@ test('contract: the NVIDIA tab is only mounted while selected', () => {
   const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   // Mounting it unconditionally would keep a hidden tab polling the host. The
   // props carry the probe action up to the card header (see pages.test.js).
-  assert.match(client, /onNvidia \? h\(NvTab, \{ actRef: nvAct, onBusy: onNvReport \}\) : null/)
+  assert.match(client, /onFree\s*\?\s*h\(NvTab, \{/)
   // The NVIDIA tab badge: the usable-model count rides the tab itself, fed
   // by the page's own report (its data never crosses ogrefresh.status()).
-  assert.match(client, /\{ id: 'nvidia', label: T\.tabNvidia, badge: nvOkCount \|\| null \}/)
+  assert.match(client, /'nv', 'amd', 'sn'\]\.filter\(\(id\) => selection\.includes\(id\)\)/)
 })
 
 test('contract: the NVIDIA page shows latency, the point of the table', () => {

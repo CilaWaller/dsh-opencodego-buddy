@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.17.1
+
+- **修复供应商选取保存的多处阻断性缺陷**：免费页（NV/AMD/SN）勾选改为按供应商独立分桶，免费页保存传入真实勾选而非空数组；页头状态行在所有页签显示操作错误；移除会覆盖宿主选择的 localStorage 兜底，改为同步请求序号与初始页签校正。
+- **统一定时刷新与 Typert 声明**：刷新按已选取供应商逐一执行并如实返回失败；`nvprobe`/`amdprobe`/`snprobe` 统一方法表（含 `applySelection`）。
+- **用量与改名路由**：用量统计、柱状图、模型表、最快模型只统计已选取供应商；按 `detectedProviders` 识别自定义路由 key；状态轮询签名纳入 `selection/excluded/counts/models`。
+- **文档与打包**：README / INSTALL / 双语 locale 同步五供应商与选取表；zip 补入 `README.md`；验证脚本更新。
+- 测试 175 项。
+
+## 1.17.0
+
+- **新增 AMD Developer 与 SenseNova 免费模型探活**：`free-probe.js` 将 NVIDIA 的通用探活逻辑参数化，按 baseURL 识别 `amd`（`https://developer.amd.com.cn/radeon/api/v1`）与 `sn`（`https://token.sensenova.cn/v1`），各自独立 Remote 命名空间、状态文件、凭证与目录写入。
+- **供应商分类与 1–3 选取表**：供应商分为套餐类（cc、oc）与免费类（nv、amd、sn）。「刷新」页最上方新增「供应商 / 识别到标识 / 类别 / 选取」表格，按 baseURL 自动识别并持久化选取 1–3 个；默认 `cc + oc + nv`，选满后需先取消一个。只有被选取的供应商才显示页签与用量卡，自动刷新只覆盖被选取项。
+- 测试 175 项。
+
 ## 1.16.0
 
 - **下线模型不再显示"可用"**：供应商从 `/models` 移除的模型，其探活状态曾永远停留在最后一次成功的 `ok` 上，面板刷新后仍显示绿色可用。现在每次全量刷新后，不在当前订阅列表中的状态条目统一标记为 `excluded`（note=「已不在订阅列表」），日志同时点名被移除的模型；`usableIds` 写入前也按当前列表过滤，杜绝旧代码路径留下的脏 id 混入目录。新增纯函数 `markRetired`（catalog.js）。

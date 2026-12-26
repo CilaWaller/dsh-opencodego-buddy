@@ -156,8 +156,9 @@ if ($Uninstall) {
 # 1) 校验安装包完整
 $required = @(
   'package.json', 'index.js', 'client.js', 'typert.host.js', 'methods.js',
-  'nvidia.js', 'nv-methods.js', 'usage-ledger.js', 'catalog.js', 'commandcode.js',
-  'cordis.patch.yml', 'icon.svg', 'INSTALL-Windows.ps1', 'INSTALL.md', 'LICENSE'
+  'nvidia.js', 'nv-methods.js', 'free-methods.js', 'usage-ledger.js', 'catalog.js', 'commandcode.js',
+  'providers.js', 'free-probe.js',
+  'cordis.patch.yml', 'icon.svg', 'INSTALL-Windows.ps1', 'INSTALL.md', 'README.md', 'LICENSE'
 )
 foreach ($name in $required) {
   if (-not (Test-Path -LiteralPath (Join-Path $src $name))) {
@@ -177,8 +178,9 @@ foreach ($pattern in $manifest.files) {
 $districts = @('docs', 'locale')
 $files = @(
   'package.json', 'index.js', 'client.js', 'typert.host.js', 'methods.js',
-  'nvidia.js', 'nv-methods.js', 'usage-ledger.js', 'catalog.js', 'commandcode.js',
-  'cordis.patch.yml', 'icon.svg', 'INSTALL-Windows.ps1', 'INSTALL.md', 'LICENSE'
+  'nvidia.js', 'nv-methods.js', 'free-methods.js', 'usage-ledger.js', 'catalog.js', 'commandcode.js',
+  'providers.js', 'free-probe.js',
+  'cordis.patch.yml', 'icon.svg', 'INSTALL-Windows.ps1', 'INSTALL.md', 'README.md', 'LICENSE'
 ) | Where-Object { Test-Path -LiteralPath (Join-Path $src $_) }
 # 拷贝清单必须覆盖运行时导入集合（test/install-manifest.test.js 也守这件事）：
 # index.js 静态导入 usage-ledger.js，漏拷它会让整个 bundle 解析失败。这条

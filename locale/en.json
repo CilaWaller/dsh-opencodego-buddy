@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "OpenCode Go catalog refresh",
-    "description": "DeepSeek Harness (DSH) plugin that keeps your opencode-go, commandcode and nvidia model lists fresh and honest, under Settings > Catalog refresh on one card: the Log page streams the refresh run with a keep-checkable model table and the three subscription windows; the Command Code page has its own log, model table, subscription balance and account info, and each probe pass shares one CommandCode-Session-Id; the NVIDIA page probes every model in one click and marks each with its measured decode speed; the Refresh page holds the auto-refresh schedule and the session header; the Usage page counts the real conversation sent through all three routes, per model, with measured decode speed.",
+    "description": "DeepSeek Harness (DSH) plugin that keeps your model catalogs fresh and honest across five providers: plan-backed OpenCode Go (oc) and Command Code (cc), plus free-tier NVIDIA (nv), AMD Developer (amd) and SenseNova (sn), all identified by baseURL. A table at the top of the Refresh page shows each provider, its detected id and class (plan / free), and lets the reader pick 1-3 providers; only picked providers appear in the settings tabs and usage cards. Probes send one minimal chat request per model, write back usable models, and can refresh on a schedule.",
     "detail": "docs/DETAIL.md"
   }
 }

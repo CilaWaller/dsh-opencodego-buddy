@@ -147,6 +147,17 @@ function remoteStubs() {
   const resetAt = new Date(Date.now() + 3600_000).toISOString()
   return {
     'remote.ogrefresh': {
+      providers: async () => ({
+        detected: [
+          { id: 'oc', key: 'opencode-go', name: 'OpenCode Go', configured: true },
+          { id: 'cc', key: 'commandcode', name: 'Command Code', configured: false },
+          { id: 'nv', key: 'nvidia', name: 'NVIDIA', configured: true },
+          { id: 'amd', key: 'amd', name: 'AMD Developer', configured: true },
+          { id: 'sn', key: 'sensenova', name: 'SenseNova', configured: true },
+        ],
+        selection: ['oc', 'cc', 'nv'], min: 1, max: 3,
+      }),
+      setSelection: async (ids) => ({ detected: [], selection: ids }),
       status: async () => ({
         version: '9.9.9',
         running: false,

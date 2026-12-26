@@ -12,12 +12,13 @@
  * service's `typertRemote` binding, so `ogrefresh` and `nvprobe` dispatch to
  * two different services without ambiguity.
  *
- * The method tables live in `methods.js` (opencode-go) and `nv-methods.js`
- * (NVIDIA) and are shared with `index.js`, so a method can never be declared
- * here without the matching service implementing it.
+ * The method tables live in `methods.js` (opencode-go), `nv-methods.js`
+ * (NVIDIA) and `free-methods.js` (NVIDIA / AMD / SenseNova), and are shared
+ * with `index.js`, so a method can never be declared here without the matching
+ * service implementing it.
  */
 import { METHODS } from './methods.js'
-import { NV_METHODS } from './nv-methods.js'
+import { FREE_METHODS } from './free-methods.js'
 
 const PACKAGE = 'opencodego-buddy'
 const TYPE_BASE = `${PACKAGE}/types`
@@ -48,6 +49,12 @@ function parseBoolean(v) {
   return v === true
 }
 
+const parseArray = (v) => {
+  if (v === undefined || v === null) return v
+  if (!Array.isArray(v)) throw new TypeError('expected an array')
+  return v
+}
+
 const pass = () => ({ parse: (v) => v })
 
 const factories = {
@@ -55,6 +62,7 @@ const factories = {
   number: () => ({ parse: parseNumber }),
   string: () => ({ parse: parseString }),
   boolean: () => ({ parse: parseBoolean }),
+  array: () => ({ parse: parseArray }),
 }
 
 const codec = (typeSymbol, type) => ({
@@ -86,7 +94,9 @@ export const TYPERT = {
   schemas: [],
   invocations: [
     ...invocationsOf({ table: METHODS, namespace: 'ogrefresh', service: 'ogRefreshPanel' }),
-    ...invocationsOf({ table: NV_METHODS, namespace: 'nvprobe', service: 'nvProbePanel' }),
+    ...invocationsOf({ table: FREE_METHODS, namespace: 'nvprobe', service: 'nvProbePanel' }),
+    ...invocationsOf({ table: FREE_METHODS, namespace: 'amdprobe', service: 'amdProbePanel' }),
+    ...invocationsOf({ table: FREE_METHODS, namespace: 'snprobe', service: 'snProbePanel' }),
   ],
   model: { services: [], events: [], objects: [] },
 }

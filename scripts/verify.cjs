@@ -103,7 +103,7 @@ check(mismatched.length === 0, 'every packed file is byte-identical to the repo'
 // ── 4. encoding: Chinese must survive the round trip ────────────────────
 console.log('\n[4] encoding')
 const zh = JSON.parse(fs.readFileSync(path.join(root, 'locale/zh.json'), 'utf8'))
-check(zh.meta.description.includes('日志') && zh.meta.description.includes('用量'),
+check(zh.meta.description.includes('刷新页') && zh.meta.description.includes('用量卡'),
   'locale/zh.json keeps its Chinese text', zh.meta.description.slice(0, 24))
 const client = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
 check(client.includes('用量') && client.includes('一键探活'), 'client.js keeps its Chinese strings')
@@ -206,7 +206,9 @@ const patterns = [
   [/\b1234\b/, 'the workspace V100 password'],
   [/BIT_FD/, 'the local user name'],
   [/\b[A-Za-z]:\\?Users?\\[^\s'"]+/i, 'an absolute home path'],
-  [/[\w.+-]+@[\w-]+\.[\w.]+/, 'an email address'],
+  // npm spec like `pkg@1.2.3` is not an email address; require a two-or-more
+  // character domain TLD after a dot in the host part.
+  [/[\w.+-]+@[\w-]+\.[A-Za-z]{2,}/, 'an email address'],
 ]
 // The owner name is legitimate in exactly three places: the listing metadata
 // (which names the repository), the LICENSE copyright line, and the public

@@ -13,19 +13,17 @@ test('pages: five tabs, in the order of use', () => {
   // phantom sixth tab the day one is added.
   const start = client.indexOf('const tabItems = [')
   assert.ok(start > 0, 'the tab array exists')
-  const block = client.slice(start, client.indexOf(']', start))
-  const items = [...block.matchAll(/\{ id: '(\w+)', label: T\.(\w+)(?:, badge: [^}]+)? \}/g)]
-  assert.deepEqual(items.map((m) => m[1]), ['log', 'commandcode', 'nvidia', 'refresh', 'usage'])
-  assert.deepEqual(items.map((m) => m[2]),
-    ['tabLog', 'tabCommandcode', 'tabNvidia', 'tabRefresh', 'tabUsage'])
-  // Every model page carries its last usable count on its tab.
-  assert.match(block, /\{ id: 'log', label: T\.tabLog, badge:/)
-  assert.match(block, /\{ id: 'commandcode', label: T\.tabCommandcode, badge:/)
-  assert.match(block, /\{ id: 'nvidia', label: T\.tabNvidia, badge:/)
+  const block = client.slice(start, client.indexOf('].filter(Boolean)', start))
+  assert.match(block, /selection\.includes\('oc'\) \? \{ id: 'log', label: T\.tabLog, badge: ogOkBadge \|\| null \} : null/)
+  assert.match(block, /selection\.includes\('cc'\) \? \{ id: 'commandcode', label: T\.tabCommandcode, badge: ccOkBadge \|\| null \} : null/)
+  assert.match(block, /\['nv', 'amd', 'sn'\]\.filter\(\(id\) => selection\.includes\(id\)\)/)
+  assert.match(block, /\{ id: 'refresh', label: T\.tabRefresh \}/)
+  assert.match(block, /\{ id: 'usage', label: T\.tabUsage \}/)
+  assert.match(client, /tabItems = \[[\s\S]*?\]\.filter\(Boolean\)/, 'the tab list drops unpicked providers')
 })
 
-test('pages: the log page opens first', () => {
-  assert.match(client, /useState\('log'\)/)
+test('pages: the provider table opens first so the selection is always reachable', () => {
+  assert.match(client, /useState\('refresh'\)/)
 })
 
 test('pages: the Command Code panel is the only new panel branch', () => {
@@ -91,7 +89,7 @@ test('usage page: all three routes are named before any number', () => {
   assert.match(client, /T\.usageRouteOg/)
   assert.match(client, /T\.usageRouteCc/)
   assert.match(client, /T\.usageRouteNv/)
-  assert.match(client, /const routeCards = \[ROUTE_OG, CC_ROUTE, NV_ROUTE\]\.map/)
+  assert.match(client, /const usageRoutes = \[[\s\S]*?\]\s*const routeCards = usageRoutes\.map/)
 })
 
 test('usage page: the ledger method is the only data source', () => {
@@ -177,7 +175,7 @@ test('polling: the dead `active` switch is gone from the two tab pages', () => {
   assert.doesNotMatch(client, /function UsagePage\(\{ active \}\)/)
   assert.doesNotMatch(client, /if \(!active\) return/)
   assert.doesNotMatch(client, /\}, \[active\]\)/)
-  assert.match(client, /onNvidia \? h\(NvTab, \{ actRef: nvAct, onBusy: onNvReport \}\) : null/)
+  assert.match(client, /onFree\s*\?\s*h\(NvTab, \{/)
   assert.match(client, /onUsage \? h\(UsagePage\) : null/)
 })
 
@@ -211,12 +209,12 @@ test('pages: the probe button sits in the card header, next to where refresh liv
   // of a second button further down the card.
   const panel = client.slice(client.indexOf('function Panel('))
   assert.match(panel, /h\(Icon, \{ name: 'pulse', size: 14 \}\)/)
-  assert.match(panel, /disabled: nvBusy/)
+  assert.match(panel, /disabled: freeBusy/)
   // Rendered exactly once: a second copy would mean two sources of truth for
   // "a probe is running".
   assert.equal([...client.matchAll(/T\.nvProbeNow/g)].length, 1, 'the probe label is rendered once')
   // The NVIDIA body hands the action up rather than drawing its own.
-  assert.match(client, /function NvTab\(\{ actRef, onBusy \}\) \{/)
+  assert.match(client, /function NvTab\(\{ provider = 'nv', actRef, onBusy \}\) \{/)
   assert.doesNotMatch(client, /ogr-nvProbe/)
 })
 
@@ -226,7 +224,7 @@ test('pages: the schedule page carries no route buttons', () => {
   assert.match(client, /const showActions = tab === 'log' \|\| onCommandcode/)
   assert.doesNotMatch(client, /tab === 'log' \|\| tab === 'refresh'/)
   // The status line still follows the tab, which is what the header says.
-  assert.match(client, /const onNvidia = tab === 'nvidia'/)
+  assert.match(client, /const onFree = \['nv', 'amd', 'sn'\]\.includes\(tab\)/)
 })
 
 test('pages: 1.13.0 — the six presentation changes are real', () => {
@@ -235,7 +233,7 @@ test('pages: 1.13.0 — the six presentation changes are real', () => {
   assert.doesNotMatch(panel, /ogr-headProgress/, 'no refresh progress bar in header')
   assert.doesNotMatch(panel, /progressPct !== null \? h\('div', \{ className: 'ogr-progress' \}/, 'no refresh progress bar block')
   // 2) The NVIDIA button becomes the live count while probing.
-  assert.match(panel, /nvBusy && nvProgress\s*\?\s*T\.progressOf\(/, 'the button text shows done/total')
+  assert.match(panel, /freeBusy && freeProgress\s*\?\s*T\.progressOf\(/, 'the button text shows done/total')
   // 3) The NVIDIA tab badge: the usable-model count rides the tab itself.
   assert.match(client, /className: 'ogr-tabBadge'/)
   assert.match(client, /item\.badge !== undefined && item\.badge !== null && item\.badge !== ''/)
@@ -448,6 +446,17 @@ function remoteStubs() {
       }),
       refresh: async () => ({ started: true }),
       abort: async () => ({ aborted: false }),
+      providers: async () => ({
+        detected: [
+          { id: 'oc', key: 'opencode-go', name: 'OpenCode Go', configured: true },
+          { id: 'cc', key: 'commandcode', name: 'Command Code', configured: false },
+          { id: 'nv', key: 'nvidia', name: 'NVIDIA', configured: true },
+          { id: 'amd', key: 'amd', name: 'AMD Developer', configured: true },
+          { id: 'sn', key: 'sensenova', name: 'SenseNova', configured: true },
+        ],
+        selection: ['oc', 'cc', 'nv'], min: 1, max: 3,
+      }),
+      setSelection: async (ids) => ({ detected: [], selection: ids }),
       setSchedule: async (next) => next,
       clearLogs: async () => ({ ok: true }),
       refreshUsage: async () => ({}),
@@ -552,6 +561,9 @@ async function loadPanel(counts, overrides) {
   await apply(ctx)
   const Panel = registered.find((entry) => entry.meta.name === 'settings.section').Component
   const root = runtime.mount(runtime.react.createElement(Panel, {}))
+  // The provider selection table opens first; move to the OC log tab for tests
+  // that exercise the log page's own behaviour.
+  clickTab(root, 'OC')
   return { runtime, root, flush, delays }
 }
 

@@ -47,6 +47,16 @@ import {
 } from './catalog.js'
 import { METHODS } from './methods.js'
 import { mountNvidia, NV_ROUTE } from './nvidia.js'
+import { mountFreeProbe } from './free-probe.js'
+import {
+  DEFAULT_SELECTION,
+  MAX_SELECTION,
+  MIN_SELECTION,
+  PROVIDER_BY_ID,
+  PROVIDERS,
+  detectProviders,
+  sanitizeSelection,
+} from './providers.js'
 import { createUsageLedger } from './usage-ledger.js'
 
 const SERVICE_KEY = 'ogRefreshPanel'
@@ -54,6 +64,12 @@ const NAMESPACE = 'ogrefresh'
 /** The NVIDIA half's own service key and Remote namespace, in this same package. */
 const NVIDIA_SERVICE_KEY = 'nvProbePanel'
 const NVIDIA_NAMESPACE = 'nvprobe'
+/** Free-tier probe services (nv / amd / sn) share one implementation. */
+const FREE_SERVICES = {
+  nv: { serviceKey: 'nvProbePanel', namespace: 'nvprobe' },
+  amd: { serviceKey: 'amdProbePanel', namespace: 'amdprobe' },
+  sn: { serviceKey: 'snProbePanel', namespace: 'snprobe' },
+}
 const BASE = 'https://opencode.ai/zen/go/v1'
 /** Undocumented but live quota endpoint used by the Console/CCMonitor. */
 const USAGE_URL = `${BASE}/usage`
@@ -604,8 +620,12 @@ export function apply(ctx) {
   let ccMountError = ''
   /** The mounted NVIDIA panel; applyCatalog reaches its service directly. */
   let nvPanel = null
+  /** All free-tier probe services, keyed by provider id. */
+  const freePanels = {}
 
   let schedule = sanitizeSchedule(persisted?.schedule)
+  /** The 1-3 providers the reader picked; defaults to cc + oc + nv. */
+  let selection = sanitizeSelection(persisted?.selection, undefined)
   // Sidebar entry toggle (like other plugins' "侧边栏入口"): when off, the
   // quota status light is not rendered in the sidebar footer at all, so it never
   // stacks with sibling footer actions. The Settings block still shows it.
@@ -689,6 +709,7 @@ export function apply(ctx) {
         ogLastRun,
         advertised: lastAdvertised,
         ogExcluded,
+        selection,
       })
       writeFileSync(tmp, body, 'utf8')
       renameSync(tmp, stateFile())
@@ -724,6 +745,42 @@ export function apply(ctx) {
       if (isNonEmpty(value)) return value.trim()
     }
     throw new Error(`未找到 ${ref} 凭证`)
+  }
+
+  /** Current llm-pi-ai provider rows, from the first pi-ai configuration entry. */
+  function piAiProviders() {
+    if (!editor || typeof editor.configuration !== 'function') return {}
+    for (const { entry, inherited, override } of editor.configuration()) {
+      const opts = entry && entry.options
+      const name = opts && (opts.name ?? opts.id)
+      if (!name || !(name === PI_AI || String(name).includes('dsh-llm-pi-ai'))) continue
+      const current = { ...(inherited ?? {}), ...(override ?? {}) }
+      return current.providers && typeof current.providers === 'object' ? current.providers : {}
+    }
+    return {}
+  }
+
+  /** Providers detected by baseURL, plus the persisted 1-3 selection. */
+  function providersSnapshot() {
+    const detected = detectProviders(piAiProviders())
+    return {
+      detected: PROVIDERS.map((p) => {
+        const hit = detected.get(p.id)
+        return {
+          id: p.id,
+          label: p.label,
+          name: p.name,
+          kind: p.kind,
+          base: p.base,
+          ...(hit || { key: null, baseURL: p.base, apiKeyEnv: p.apiKeyEnv, modelCount: 0 }),
+          configured: !!hit,
+        }
+      }),
+      selection: [...selection],
+      min: MIN_SELECTION,
+      max: MAX_SELECTION,
+      defaults: [...DEFAULT_SELECTION],
+    }
   }
 
   /** Configured model ids of one route, in their configured order. */
@@ -1287,22 +1344,42 @@ export function apply(ctx) {
    * whole refresh to stop.
    */
   async function runRefresh(trigger, options = {}) {
-    const result = await runOgRefresh(trigger, options)
-    const cancelled = !result || result.error === '刷新已取消'
-    // `scope: 'og'` is the manual button on the OpenCode Go page: it owns its
-    // route alone. The auto-refresh schedule (no scope) still covers both.
-    if (options.scope !== 'og' && cc && !cancelled && !disposed) {
+    const scope = options.scope || ''
+    const targets = (scope ? [scope] : ['oc', 'cc', 'nv', 'amd', 'sn'])
+      .filter((id) => PROVIDER_BY_ID.has(id) && selection.includes(id))
+    const results = {}
+    for (const id of targets) {
+      if (disposed) break
       try {
-        await cc.run({
+        if (id === 'oc') results.oc = await runOgRefresh(trigger, options)
+        else if (id === 'cc') results.cc = cc ? await cc.run({
           trigger,
           force: options.force === true,
           listOnly: schedule.listOnly === true,
-        })
+        }) : { ok: false, error: ccMountError || 'Command Code 未挂载' }
+        else {
+          const panel = freePanels[id]
+          results[id] = panel && typeof panel.service.refresh === 'function'
+            ? await panel.service.refresh()
+            : { ok: false, error: `${PROVIDER_BY_ID.get(id).name} 探活未挂载` }
+        }
       } catch (error) {
-        pushLog('warn', `Command Code 刷新失败：${error?.message ?? error}`)
+        const message = error?.message ?? String(error)
+        pushLog('warn', `${PROVIDER_BY_ID.get(id).name} 刷新失败：${message}`)
+        results[id] = { ok: false, error: message }
       }
+      if (results[id]?.error === '刷新已取消') break
     }
-    return result
+    const failures = Object.entries(results).filter(([, r]) => r && r.ok === false)
+    const ok = targets.length > 0 && failures.length === 0
+    return {
+      ok,
+      trigger,
+      at: now(),
+      providers: Object.keys(results),
+      failures: failures.map(([id, r]) => ({ id, error: r.error })),
+      ...(results.oc || {}),
+    }
   }
 
   /** Replace the opencode-go route's catalog with exactly `ids`. Kept entries
@@ -1507,12 +1584,11 @@ export function apply(ctx) {
    * find it. Recomputed at most every 30s; the classic names stay watched so
    * legacy configs without baseURL keep counting.
    */
-  const CC_BASE = 'https://api.commandcode.ai/provider/v1'
-  const NV_BASE = 'https://integrate.api.nvidia.com/v1'
-  let watchedCache = { at: 0, keys: new Set([ROUTE, CC_ROUTE, NV_ROUTE]) }
+  const KNOWN_BASES = new Set(PROVIDERS.map((p) => normalizeBase(p.base)))
+  let watchedCache = { at: 0, keys: new Set(PROVIDERS.map((p) => p.route)) }
   function watchedRouteKeys() {
     if (Date.now() - watchedCache.at < 30_000) return watchedCache.keys
-    const keys = new Set([ROUTE, CC_ROUTE, NV_ROUTE])
+    const keys = new Set(PROVIDERS.map((p) => p.route))
     try {
       for (const { entry, inherited, override } of editor.configuration()) {
         const opts = entry && entry.options
@@ -1523,7 +1599,7 @@ export function apply(ctx) {
         for (const [key, value] of Object.entries(providers)) {
           if (!value || typeof value !== 'object') continue
           const url = normalizeBase(value.baseURL)
-          if (url === normalizeBase(BASE) || url === normalizeBase(CC_BASE) || url === normalizeBase(NV_BASE)) {
+          if (KNOWN_BASES.has(url)) {
             keys.add(key)
           }
         }
@@ -1743,7 +1819,7 @@ export function apply(ctx) {
     /** Start an opencode-go-only refresh (the log page's own button). */
     refresh(force) {
       if (running) return { started: false, reason: 'running', at: now() }
-      void runRefresh('手动', { force: force === true, scope: 'og' })
+      void runRefresh('手动', { force: force === true, scope: 'oc' })
       return { started: true, at: now() }
     },
 
@@ -1807,12 +1883,37 @@ export function apply(ctx) {
         return cc.applySelection(ids)
       }
       if (key === 'nv') {
-        if (!nvPanel || typeof nvPanel.service.applySelection !== 'function') {
-          throw new Error('NVIDIA 探活未挂载')
+        const panel = freePanels.nv || nvPanel
+        if (!panel || typeof panel.service.applySelection !== 'function') {
+          throw new Error(`${PROVIDER_BY_ID.get('nv').name} 探活未挂载`)
         }
-        return nvPanel.service.applySelection(ids)
+        return panel.service.applySelection(ids)
+      }
+      if (key === 'amd' || key === 'sn') {
+        const panel = freePanels[key]
+        if (!panel || typeof panel.service.applySelection !== 'function') {
+          throw new Error(`${PROVIDER_BY_ID.get(key).name} 探活未挂载`)
+        }
+        return panel.service.applySelection(ids)
       }
       throw new Error(`未知路由 ${key}`)
+    },
+
+    /** Provider discovery and selection methods (see methods.js). */
+    providers() {
+      return providersSnapshot()
+    },
+
+    /** Persist a 1-3 provider selection; only picked providers appear in Settings. */
+    setSelection(ids) {
+      const detected = detectProviders(piAiProviders())
+      const next = sanitizeSelection(ids, detected)
+      if (!Array.isArray(ids) || next.length < MIN_SELECTION) {
+        throw new Error(`请至少选取 ${MIN_SELECTION} 个供应商（最多 ${MAX_SELECTION} 个）`)
+      }
+      selection = next
+      schedulePersist()
+      return providersSnapshot()
     },
 
     /** Incremental progress/log snapshot for the live log panel. */
@@ -1840,6 +1941,10 @@ export function apply(ctx) {
         // The version is read from package.json once and rides every status
         // snapshot, so the settings card can show it without a second method.
         version: PKG_VERSION,
+        selection: [...selection],
+        providers: PROVIDERS.map((p) => ({
+          id: p.id, label: p.label, name: p.name, kind: p.kind, base: p.base,
+        })),
         running: busy,
         progress: shownProgress,
         excluded: [...ogExcluded],
@@ -1989,7 +2094,8 @@ export function apply(ctx) {
   // log streams. A failed mount is reported here rather than thrown: the
   // opencode-go half must keep working when NVIDIA's route is unconfigured.
   try {
-    const mounted = mountNvidia(ctx, {
+    const mounted = mountFreeProbe(ctx, {
+      provider: PROVIDER_BY_ID.get('nv'),
       relay,
       version: PKG_VERSION,
       namespace: NVIDIA_NAMESPACE,
@@ -1997,6 +2103,7 @@ export function apply(ctx) {
       editRoute,
     })
     nvPanel = mounted
+    freePanels.nv = mounted
     if (mounted && Array.isArray(mounted.missing) && mounted.missing.length > 0) {
       pushLog('error', `NVIDIA 探活方法未实现：${mounted.missing.join(', ')}`)
     }
@@ -2006,6 +2113,30 @@ export function apply(ctx) {
     if (typeof mounted?.dispose === 'function') ctx.effect(() => () => mounted.dispose())
   } catch (error) {
     pushLog('warn', `NVIDIA 探活面板未挂载：${error?.message ?? error}`)
+  }
+
+  // ── AMD / SenseNova free-tier probe panels ───────────────────────────────
+  // Same probe logic as NVIDIA, parameterized by provider descriptor; each
+  // keeps its own namespace, state file, credential and catalog write target.
+  for (const id of ['amd', 'sn']) {
+    const descriptor = FREE_SERVICES[id]
+    try {
+      const mounted = mountFreeProbe(ctx, {
+        provider: PROVIDER_BY_ID.get(id),
+        relay,
+        version: PKG_VERSION,
+        namespace: descriptor.namespace,
+        serviceKey: descriptor.serviceKey,
+        editRoute,
+      })
+      freePanels[id] = mounted
+      if (mounted && Array.isArray(mounted.missing) && mounted.missing.length > 0) {
+        pushLog('error', `${PROVIDER_BY_ID.get(id).name} 探活方法未实现：${mounted.missing.join(', ')}`)
+      }
+      if (typeof mounted?.dispose === 'function') ctx.effect(() => () => mounted.dispose())
+    } catch (error) {
+      pushLog('warn', `${PROVIDER_BY_ID.get(id).name} 探活面板未挂载：${error?.message ?? error}`)
+    }
   }
 
   // ── Command Code probe half (same service, no second Remote namespace) ──
