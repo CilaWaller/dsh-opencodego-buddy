@@ -1,6 +1,6 @@
 {
   "name": "opencodego-buddy",
-  "version": "1.17.1",
+  "version": "1.17.2",
   "description": "DeepSeek Harness（DSH）插件：按 baseURL 识别并维护五个供应商的模型目录——套餐类 oc / cc，免费类 nv / amd / sn。刷新页顶部表格区分套餐与免费并按 1–3 个选取，只有被选取的供应商才显示页签与用量；逐模型探活，把真正能对话的写回 llm-pi-ai 路由，支持自动刷新与本地用量账本。",
   "license": "MIT",
   "repository": {

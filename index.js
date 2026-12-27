@@ -163,7 +163,7 @@ const SEED_BLOCKED = [
   'muse-spark-1.3-contributor',
 ]
 
-export const inject = ['configEditor', 'credentials', 'timer']
+export const inject = ['configEditor', 'credentials', 'std:timer']
 
 function now() {
   return new Date().toISOString()
@@ -2223,7 +2223,9 @@ export function apply(ctx) {
     return () => {}
   }
 
-  const timer = ctx.timer
+  // DSH 0.4 moved the timer service to `std:timer`; keep `ctx.timer` as a
+  // fallback so older hosts and unit-test contexts still activate.
+  const timer = ctx.std?.timer || ctx.get('std:timer') || ctx.timer
   const handle = timer && typeof timer.interval === 'function'
     ? timer.interval(tick, 30_000)
     : setInterval(tick, 30_000)

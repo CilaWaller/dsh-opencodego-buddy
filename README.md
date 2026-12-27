@@ -41,7 +41,7 @@ provider key 可任意命名；未写 `baseURL` 时按经典 key 兜底识别。
 ```bash
 dsh plugin add opencodego-buddy
 # 或指定版本
-dsh plugin add opencodego-buddy@1.17.1
+dsh plugin add opencodego-buddy@1.17.2
 ```
 
 Windows 离线分发包见 `INSTALL-Windows.ps1` 与 `INSTALL.md`。宿主端改动需要完全重启 DSH 后生效。

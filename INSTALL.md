@@ -1,4 +1,4 @@
-# opencodego-buddy 安装说明（换电脑用）v1.17.1
+# opencodego-buddy 安装说明（换电脑用）v1.17.2
 
 按 baseURL 识别并维护五个供应商的模型目录：套餐类 `oc`（OpenCode Go）/ `cc`（Command Code），免费类 `nv`（NVIDIA）/ `amd`（AMD Developer）/ `sn`（SenseNova）。刷新页顶部表格区分套餐与免费并选取 1–3 个；只有被选取的供应商才显示设置页页签与用量卡。插件代码复制到目标电脑的 DSH profile 内部，不依赖开发目录，测试目录不会一起复制。
 
