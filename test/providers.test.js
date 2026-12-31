@@ -10,9 +10,9 @@ import {
   sanitizeSelection,
 } from '../providers.js'
 
-test('providers: five known ids split into plan and free classes', () => {
-  assert.deepEqual(PROVIDERS.map((p) => p.id), ['oc', 'cc', 'nv', 'amd', 'sn'])
-  assert.deepEqual(PROVIDERS.filter((p) => p.kind === 'plan').map((p) => p.id), ['oc', 'cc'])
+test('providers: six known ids split into plan and free classes', () => {
+  assert.deepEqual(PROVIDERS.map((p) => p.id), ['oc', 'cc', 'od', 'nv', 'amd', 'sn'])
+  assert.deepEqual(PROVIDERS.filter((p) => p.kind === 'plan').map((p) => p.id), ['oc', 'cc', 'od'])
   assert.deepEqual(PROVIDERS.filter((p) => p.kind === 'free').map((p) => p.id), ['nv', 'amd', 'sn'])
   assert.deepEqual(DEFAULT_SELECTION, ['oc', 'cc', 'nv'])
 })

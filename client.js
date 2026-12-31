@@ -50,6 +50,7 @@ window.__ModuleLoader__.load({
     const PROVIDER_META = [
       { id: 'cc', label: 'CC', name: 'Command Code', kind: 'plan' },
       { id: 'oc', label: 'OC', name: 'OpenCode Go', kind: 'plan' },
+      { id: 'od', label: 'OD', name: 'OpenDesign', kind: 'plan', base: 'https://amr-link.open-design.ai/v1' },
       { id: 'nv', label: 'NV', name: 'NVIDIA', kind: 'free', base: 'https://integrate.api.nvidia.com/v1' },
       { id: 'amd', label: 'AMD', name: 'AMD Developer', kind: 'free', base: 'https://developer.amd.com.cn/radeon/api/v1' },
       { id: 'sn', label: 'SN', name: 'SenseNova', kind: 'free', base: 'https://token.sensenova.cn/v1' },
@@ -58,6 +59,7 @@ window.__ModuleLoader__.load({
     const ROUTE_OG = 'opencode-go'
     const CC_ROUTE = 'commandcode'
     const NV_ROUTE = 'nvidia'
+    const OD_ROUTE = 'opendesign'
     const LOG_MAX = 400
     // Matches the host-side 60s cache; polling faster only repeats same data.
     const QUOTA_POLL_MS = 60_000
@@ -207,6 +209,13 @@ window.__ModuleLoader__.load({
       nvSpeedTip: '来自真实会话的历史解码速度（tok/s）；— 表示暂无样本。',
       // ── Command Code tab ────────────────────────────────────────────────
       tabCommandcode: 'CC',
+      // ── OpenDesign tab ──────────────────────────────────────────────────
+      tabOpendesign: 'OD',
+      odInCatalog: '在目录',
+      odNotInCatalog: '未写入',
+      odEmpty: '还没有 OpenDesign 模型数据，点右上角「刷新」拉取并探活。',
+      odRouteUnavailable: '未找到 opendesign 路由：请在 cordis.patch.yml 配置 baseURL 为 https://amr-link.open-design.ai/v1 的供应商（或保留 opendesign 路由名）',
+      odPlanNote: 'OpenDesign Router 为套餐类端点（工作区额度计费），探活与对话都消耗套餐用量；无余额查询接口。',
       ccColModel: '模型',
       ccColState: '状态',
       ccColMs: '延迟 (ms)',
@@ -270,6 +279,7 @@ window.__ModuleLoader__.load({
       usageTipTps: '速度',
       usageRouteOg: 'OpenCode Go',
       usageRouteCc: 'Command Code',
+      usageRouteOd: 'OpenDesign',
       usageRouteNv: 'NVIDIA',
       usageRouteAmd: 'AMD Developer',
       usageRouteSn: 'SenseNova',
@@ -404,6 +414,13 @@ window.__ModuleLoader__.load({
       nvSpeedTip: 'Historical decode rate (tok/s) from real conversations; — means no sample yet.',
       // ── Command Code tab ────────────────────────────────────────────────
       tabCommandcode: 'CC',
+      // ── OpenDesign tab ──────────────────────────────────────────────────
+      tabOpendesign: 'OD',
+      odInCatalog: 'In catalog',
+      odNotInCatalog: 'not in catalog',
+      odEmpty: 'No OpenDesign model data yet. Click “Refresh” to fetch and probe.',
+      odRouteUnavailable: 'No opendesign route found — set a provider baseURL to https://amr-link.open-design.ai/v1 in cordis.patch.yml (or keep the opendesign key)',
+      odPlanNote: 'OpenDesign Router is a plan-backed endpoint billed from workspace credits; both probes and conversations consume plan usage. There is no balance endpoint.',
       ccColModel: 'Model',
       ccColState: 'State',
       ccColMs: 'Latency (ms)',
@@ -467,6 +484,7 @@ window.__ModuleLoader__.load({
       usageTipTps: 'Rate',
       usageRouteOg: 'OpenCode Go',
       usageRouteCc: 'Command Code',
+      usageRouteOd: 'OpenDesign',
       usageRouteNv: 'NVIDIA',
       usageRouteAmd: 'AMD Developer',
       usageRouteSn: 'SenseNova',
@@ -529,6 +547,9 @@ window.__ModuleLoader__.load({
         desc('ccRun', ['force']),
         desc('ccAbort'),
         desc('ccClearLogs'),
+        desc('odRun'),
+        desc('odAbort'),
+        desc('odClearLogs'),
         desc('applyCatalog', ['scope', 'ids']),
         desc('status', ['cursor', 'epoch']),
         desc('setSchedule', ['next']),
@@ -598,7 +619,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Pending per-route checkbox selections; null = follow the snapshot. */
-    const keepSelection = { og: null, cc: null, nv: null, amd: null, sn: null }
+    const keepSelection = { og: null, cc: null, od: null, nv: null, amd: null, sn: null }
     const isUsableKind = (kind) => kind === 'ok' || kind === 'carried'
 
     /** The ids a route's save would write: the pending set, or the snapshot's
@@ -1689,7 +1710,7 @@ function QuotaCards() {
       const keyFor = (id) => {
         const hit = detectedProviders.find((d) => d.id === id)
         return hit ? hit.key : ({
-          oc: ROUTE_OG, cc: CC_ROUTE, nv: NV_ROUTE, amd: 'amd', sn: 'sensenova',
+          oc: ROUTE_OG, cc: CC_ROUTE, od: OD_ROUTE, nv: NV_ROUTE, amd: 'amd', sn: 'sensenova',
         })[id] || id
       }
       const pickedKeys = new Set(activeSelection.map(keyFor))
@@ -1707,6 +1728,7 @@ function QuotaCards() {
       const routeName = (id) => ({
         [ROUTE_OG]: T.usageRouteOg,
         [CC_ROUTE]: T.usageRouteCc,
+        [OD_ROUTE]: T.usageRouteOd,
         [NV_ROUTE]: T.usageRouteNv,
         amd: T.usageRouteAmd,
         sensenova: T.usageRouteSn,
@@ -2077,6 +2099,11 @@ function QuotaCards() {
       const ccCursorRef = useRef(0)
       const ccLogBoxRef = useRef(null)
       const ccStickRef = useRef(true)
+      /** OpenDesign's own log accumulation, same seq protocol as the CC log. */
+      const [odLogs, setOdLogs] = useState([])
+      const odCursorRef = useRef(0)
+      const odLogBoxRef = useRef(null)
+      const odStickRef = useRef(true)
       const [error, setError] = useState('')
       // Set when the status poll has given up on an unreachable host. It is
       // separate from `error` (one user action failed) because the fix is
@@ -2127,6 +2154,8 @@ function QuotaCards() {
       const [ogSpeeds, setOgSpeeds] = useState({})
       /** Measured decode rate per Command Code model id. */
       const [ccSpeeds, setCcSpeeds] = useState({})
+      /** Measured decode rate per OpenDesign model id. */
+      const [odSpeeds, setOdSpeeds] = useState({})
       /** Fold the NVIDIA page's report into the header's render state. */
       const onNvReport = (report) => {
         if (!report || typeof report !== 'object') return
@@ -2149,6 +2178,7 @@ function QuotaCards() {
         if (current === 'refresh' || current === 'usage') return current
         if (current === 'log' && picked.includes('oc')) return current
         if (current === 'commandcode' && picked.includes('cc')) return current
+        if (current === 'opendesign' && picked.includes('od')) return current
         if (['nv', 'amd', 'sn'].includes(current) && picked.includes(current)) return current
         return picked.includes('oc') ? 'log'
           : picked.includes('cc') ? 'commandcode' : 'refresh'
@@ -2276,6 +2306,19 @@ function QuotaCards() {
                       q: snapshot.commandcode.quota && snapshot.commandcode.quota.at,
                     }
                   : null,
+                // The OpenDesign page renders from this same poll too.
+                od: snapshot.opendesign
+                  ? {
+                      r: snapshot.opendesign.running,
+                      p: snapshot.opendesign.progress,
+                      at: snapshot.opendesign.lastRun && snapshot.opendesign.lastRun.at,
+                      ok: snapshot.opendesign.lastRun && snapshot.opendesign.lastRun.ok,
+                      n: snapshot.opendesign.counts && snapshot.opendesign.counts.ok,
+                      t: snapshot.opendesign.counts && snapshot.opendesign.counts.total,
+                      e: snapshot.opendesign.lastRun && snapshot.opendesign.lastRun.error,
+                      re: snapshot.opendesign.routeError,
+                    }
+                  : null,
                 sel: snapshot.selection,
                 excluded: snapshot.excluded,
                 counts: snapshot.counts,
@@ -2314,6 +2357,20 @@ function QuotaCards() {
               }
               if (ccSnapPoll && Number.isFinite(ccSnapPoll.logSeq)) ccCursorRef.current = ccSnapPoll.logSeq
 
+              // OpenDesign's log rides the same poll under the same protocol.
+              const odSnapPoll = snapshot.opendesign || null
+              const odIncoming = odSnapPoll && Array.isArray(odSnapPoll.logs) ? odSnapPoll.logs : []
+              if (odIncoming.length > 0 && odIncoming[0].seq <= odCursorRef.current) {
+                setOdLogs(odIncoming.slice(-200))
+              } else if (odIncoming.length > 0) {
+                setOdLogs((prev) => {
+                  const lastSeq = prev.length > 0 ? (prev[prev.length - 1].seq || 0) : odCursorRef.current
+                  const add = odIncoming.filter((entry) => (entry.seq || 0) > lastSeq)
+                  return add.length > 0 ? [...prev, ...add].slice(-200) : prev
+                })
+              }
+              if (odSnapPoll && Number.isFinite(odSnapPoll.logSeq)) odCursorRef.current = odSnapPoll.logSeq
+
 
               // Don't let a snapshot requested before a local edit clobber the
               // just-saved control state.
@@ -2346,13 +2403,16 @@ function QuotaCards() {
             if (!stopped && ledger && Array.isArray(ledger.models)) {
               const nextOg = {}
               const nextCc = {}
+              const nextOd = {}
               for (const row of ledger.models) {
                 if (!row || !Number.isFinite(row.tps)) continue
                 if (row.provider === ROUTE_OG) nextOg[row.model] = row.tps
                 else if (row.provider === CC_ROUTE) nextCc[row.model] = row.tps
+                else if (row.provider === OD_ROUTE) nextOd[row.model] = row.tps
               }
               setOgSpeeds((prev) => (sameKeys(prev, nextOg) ? prev : nextOg))
               setCcSpeeds((prev) => (sameKeys(prev, nextCc) ? prev : nextCc))
+              setOdSpeeds((prev) => (sameKeys(prev, nextOd) ? prev : nextOd))
             }
           } catch {
             // No measured history; speed columns stay "—".
@@ -2410,6 +2470,17 @@ function QuotaCards() {
         setError('')
         try {
           const started = unwrap(await api().ccRun(true), 'ccRun')
+          if (started && started.started) runningRef.current = true
+        } catch (e) {
+          setError(e.message)
+        }
+      }
+
+      /** The OD page's own refresh — it owns its route alone. */
+      const doOdRefresh = async () => {
+        setError('')
+        try {
+          const started = unwrap(await api().odRun(), 'odRun')
           if (started && started.started) runningRef.current = true
         } catch (e) {
           setError(e.message)
@@ -2488,10 +2559,22 @@ function QuotaCards() {
         try { unwrap(await api().ccClearLogs(), 'ccClearLogs') } catch (e) { setError(e.message) }
       }
 
+      /** The OD page's own log clear — it owns its log alone. */
+      const clearOd = async () => {
+        setOdLogs([])
+        try { unwrap(await api().odClearLogs(), 'odClearLogs') } catch (e) { setError(e.message) }
+      }
+
       // CC's log box sticks to the bottom like the og one does.
       useEffect(() => {
         const el = ccLogBoxRef.current
         if (el && ccStickRef.current) el.scrollTop = el.scrollHeight
+      })
+
+      // OD's log box sticks to the bottom like the CC one does.
+      useEffect(() => {
+        const el = odLogBoxRef.current
+        if (el && odStickRef.current) el.scrollTop = el.scrollHeight
       })
 
       const result = status.lastResult
@@ -2521,6 +2604,9 @@ function QuotaCards() {
       const ccOkBadge = status.commandcode && status.commandcode.counts
         ? Number(status.commandcode.counts.ok) || 0
         : 0
+      const odOkBadge = status.opendesign && status.opendesign.counts
+        ? Number(status.opendesign.counts.ok) || 0
+        : 0
       const freeBadge = (id) => {
         const r = freeReports[id]
         return r && Number.isFinite(r.ok) ? (Number(r.ok) || 0) || null : null
@@ -2528,6 +2614,7 @@ function QuotaCards() {
       const tabItems = [
         selection.includes('oc') ? { id: 'log', label: T.tabLog, badge: ogOkBadge || null } : null,
         selection.includes('cc') ? { id: 'commandcode', label: T.tabCommandcode, badge: ccOkBadge || null } : null,
+        selection.includes('od') ? { id: 'opendesign', label: T.tabOpendesign, badge: odOkBadge || null } : null,
         ...['nv', 'amd', 'sn'].filter((id) => selection.includes(id)).map((id) => ({
           id, label: id === 'nv' ? T.tabNvidia : PROVIDER_META.find((p) => p.id === id).label,
           badge: freeBadge(id),
@@ -2870,6 +2957,116 @@ function QuotaCards() {
         ccQuotaSection(ccQuotaSnap, ccSnap && ccSnap.route),
       )
 
+      // ── OpenDesign page ──────────────────────────────────────────────────
+      // Same shape as the Command Code page and fed by the same status poll,
+      // but with its own refresh button (odRun), because OpenDesign probes
+      // are billed plan calls and must not fire on the shared auto-refresh
+      // cadence by accident. There is no quota section on purpose: the
+      // OpenDesign Router documents no balance endpoint, so this card shows
+      // nothing it cannot know.
+      const odSnap = status.opendesign || null
+      const odModels = odSnap && Array.isArray(odSnap.models) ? odSnap.models : []
+      const odCounts = (odSnap && odSnap.counts)
+        || { total: 0, ok: 0, dead: 0, slow: 0, inConfig: 0 }
+      const odLastRun = odSnap && odSnap.lastRun ? odSnap.lastRun : null
+      const odRouteError = odSnap && odSnap.routeError ? odSnap.routeError : null
+      const odExcluded = (odSnap && Array.isArray(odSnap.excluded)) ? odSnap.excluded : []
+      const odRunning = !!(odSnap && odSnap.running)
+      const odPage = h('div', null,
+
+        odLastRun && odLastRun.error && !isCancelMessage(odLastRun.error)
+          ? h('div', { className: 'ogr-result-error', style: { marginTop: '8px' } }, odLastRun.error)
+          : null,
+
+        h('div', { className: 'ogr-nvStats' },
+          h('span', { className: 'ogr-nvStat', 'data-tone': 'ok' }, `${T.ogStateOk} ${odCounts.ok}`),
+          h('span', { className: 'ogr-nvStat', 'data-tone': 'bad' }, `${T.ogStateDead} ${odCounts.dead}`),
+          h('span', { className: 'ogr-nvStat', 'data-tone': 'warn' }, `${T.ogStateSlow} ${odCounts.slow}`),
+          h('span', { className: 'ogr-nvStat', 'data-tone': 'none' }, `${T.ogStateExcluded} ${odCounts.excluded || 0}`),
+          h('span', { className: 'ogr-nvStat', 'data-tone': 'none' }, `${T.odInCatalog} ${odCounts.inConfig}`),
+          keepAllButton('od', odModels, odExcluded, bumpKeep, odRunning),
+        ),
+
+        h('div', { className: 'ogr-nvTablewrap' },
+          odModels.length === 0
+            ? h('div', { className: 'ogr-nvEmpty' }, odRouteError ? T.odRouteUnavailable : T.odEmpty)
+            : h('table', { className: 'ogr-nvTable' },
+              h('thead', null, h('tr', null,
+                h('th', null, T.ccColModel),
+                h('th', null, T.ccColState),
+                h('th', { className: 'ogr-nvNum', title: T.ccColMs }, T.ccColMs),
+                h('th', { className: 'ogr-nvNum', title: T.nvSpeedTip }, T.nvColSpeed),
+                h('th', { className: 'ogr-nvKeep', title: T.keepHeader }, ''),
+              )),
+              h('tbody', null, odModels.map((m) => h('tr', { key: m.id, 'data-kind': m.kind === 'carried' ? 'ok' : m.kind },
+                h('td', null, h('div', { className: 'ogr-nvId', title: m.id }, shortModelName(m.id),
+                  m.inConfig ? null : h('span', { className: 'ogr-nvIdTag' }, T.odNotInCatalog))),
+                h('td', null, h(OgBadge, { kind: m.kind, id: m.id })),
+                h('td', { className: 'ogr-nvNum', title: m.status ? `HTTP ${m.status}` : undefined }, nvMs(m.ms)),
+                h('td', { className: 'ogr-nvNum ogr-nvRate', title: Number.isFinite(odSpeeds[m.id]) ? `${odSpeeds[m.id]} tok/s` : undefined },
+                  rateLabel(odSpeeds[m.id])),
+                keepCell('od', odModels, odExcluded, bumpKeep)(m),
+              ))),
+            ),
+        ),
+
+        odLastRun && odLastRun.at && !(odLastRun.ok === false && isCancelMessage(odLastRun.error))
+          ? h('div', { className: 'ogr-summary', 'data-ok': odLastRun.ok === false ? 'false' : 'true' },
+            h('div', { className: 'ogr-sumtitle' }, T.lastRefresh),
+            odLastRun.ok === false
+              ? h('div', { className: 'ogr-result-error' }, T.failed(odLastRun.error))
+              : h('div', null,
+                h('div', { className: 'ogr-result-meta' },
+                  T.resultMeta(fmtTime(odLastRun.at), odLastRun.count ?? odLastRun.usable, odLastRun.elapsedMs)),
+                h('div', { className: 'ogr-result-row' },
+                  h('span', { className: 'ogr-result-label' }, T.added),
+                  h('span', null, odLastRun.added && odLastRun.added.length
+                    ? odLastRun.added.map((m) => h('span', { key: m, className: 'ogr-chip', 'data-k': 'add' }, m))
+                    : h('span', { className: 'ogr-result-meta' }, T.none)),
+                ),
+                h('div', { className: 'ogr-result-row' },
+                  h('span', { className: 'ogr-result-label' }, T.removed),
+                  h('span', null, odLastRun.removed && odLastRun.removed.length
+                    ? odLastRun.removed.map((m) => h('span', { key: m, className: 'ogr-chip', 'data-k': 'rm' }, m))
+                    : h('span', { className: 'ogr-result-meta' }, T.none)),
+                ),
+              ),
+          )
+          : null,
+
+        // OD's own refresh log, the same collapsed block the other pages use.
+        h('details', { className: 'ogr-logDetails' },
+          h('summary', { className: 'ogr-logSummary' },
+            h('span', null, T.tabLogSection),
+            h('span', { className: 'ogr-meta' }, T.logCount(odLogs.length)),
+          ),
+          h('div', { className: 'ogr-loghead' },
+            h('span', { className: 'ogr-meta' }, T.logCount(odLogs.length)),
+            h('button', {
+              className: 'ogr-btn', disabled: odLogs.length === 0, onClick: clearOd,
+            }, T.clear),
+          ),
+          h('div', {
+            className: 'ogr-log', ref: odLogBoxRef, role: 'log', 'aria-live': 'polite',
+            onScroll: (e) => {
+              const el = e.currentTarget
+              odStickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32
+            },
+          }, odLogs.length === 0
+            ? h('div', { className: 'ogr-empty-state' }, T.logEmptyTitle)
+            : odLogs.map((line, i) => h('div', {
+              key: line.seq ?? `${line.at}-${i}`,
+              className: 'ogr-line',
+              style: { color: LEVEL_COLOR[line.level] || LEVEL_COLOR.info },
+            },
+              h('span', { className: 'ogr-ts', title: fmtTime(line.at) }, fmtAgo(line.at)),
+              h('span', null, line.message),
+            ))),
+        ),
+
+        h('p', { className: 'ogr-hint', style: { marginTop: '8px' } }, T.odPlanNote),
+      )
+
       // Compact form of the old session page: status, hits and the header on
       // the wire, three lines instead of six. It is context for the schedule
       // above it, not a page of its own.
@@ -2906,12 +3103,13 @@ function QuotaCards() {
       // its route: the log page refreshes opencode-go, the CC page Command
       // Code, and the auto-refresh schedule covers both together.
       const onCommandcode = tab === 'commandcode'
+      const onOpendesign = tab === 'opendesign'
       const onFree = ['nv', 'amd', 'sn'].includes(tab)
       const freeReport = onFree ? (freeReports[tab] || {}) : {}
       const freeBusy = freeReport.busy === true
       const freeProgress = freeBusy && freeReport.total > 0 ? { done: freeReport.done, total: freeReport.total } : null
       const onUsage = tab === 'usage'
-      const showActions = tab === 'log' || onCommandcode
+      const showActions = tab === 'log' || onCommandcode || onOpendesign
 
       // While the status poll is blind, the header's job is the outage and
       // the way out of it — not an action that cannot reach the host and would
@@ -2943,9 +3141,14 @@ function QuotaCards() {
               onClick: () => void doApply(tab, Array.isArray(freeReport.ids) ? freeReport.ids : [],
                 Array.isArray(freeReport.excluded) ? freeReport.excluded : []),
             }, T.save))
-          : showActions
+        : showActions
             ? h('div', { className: 'ogr-headActions' },
-              onCommandcode
+              onOpendesign
+                ? h('button', {
+                  className: 'ogr-btn ogr-btn-primary', disabled: odRunning,
+                  title: T.refreshHint, onClick: doOdRefresh,
+                }, h(Icon, { name: 'refresh', size: 14 }), odRunning ? T.refreshing : T.refreshNow)
+                : onCommandcode
                 ? h('button', {
                   className: 'ogr-btn ogr-btn-primary', disabled: ccRunning,
                   title: T.refreshHint, onClick: doCcRefresh,
@@ -2959,8 +3162,10 @@ function QuotaCards() {
               // host's exclusion list).
               h('button', {
                 className: 'ogr-btn', title: T.saveHint,
-                disabled: onCommandcode ? ccRunning : status.running,
-                onClick: () => void (onCommandcode
+                disabled: onOpendesign ? odRunning : onCommandcode ? ccRunning : status.running,
+                onClick: () => void (onOpendesign
+                  ? doApply('od', odModels, odExcluded)
+                  : onCommandcode
                   ? doApply('cc', ccModels, ccExcluded)
                   : doApply('og', ogModels, ogExcluded)),
               }, T.save),
@@ -2981,6 +3186,8 @@ function QuotaCards() {
       // thing the reader needs on this line, whichever tab is open.
       const routeError = onCommandcode
         ? ccRouteError
+        : onOpendesign
+          ? odRouteError
         : onFree ? (freeReport.err || null)
         : onUsage ? null : ogRouteError
       const descText = error
@@ -3042,6 +3249,7 @@ function QuotaCards() {
               // the display controls.
               tab === 'log' ? h('div', null, logPage, h(QuotaCards)) : null,
               tab === 'commandcode' ? ccPage : null,
+              tab === 'opendesign' ? odPage : null,
               // Mounted only while visible: a hidden tab must not poll, and the
               // host has no way to know which tab the user is on.
               onFree

@@ -1,20 +1,21 @@
 # OpenCode Go 模型目录刷新
 
-在独立页面里刷新 DSH 中 `opencode-go` 路由的模型目录，并在同一张卡片里维护 `commandcode` 与 `nvidia` 两条路由，无需重启。
+在独立页面里刷新 DSH 中 `opencode-go` 路由的模型目录，并在同一张卡片里维护 `commandcode`、`opendesign` 与 `nvidia` 等路由，无需重启。
 
 ## 页面入口
 
 **设置 → 模型目录刷新**。打开设置弹窗（左下角齿轮），在左侧列表里点击「模型目录刷新」即可。不占用侧栏、不单独开页面。
 
-页面是一张 CodeArts 风格设置卡：顶部显示标题、目录状态与当前页签的主操作；下方是 **OpenCode Go（日志） / Command Code / NVIDIA / 刷新 / 用量** 五个页签，默认打开「OpenCode Go」。
+页面是一张 CodeArts 风格设置卡：顶部显示标题、目录状态与当前页签的主操作；下方是 **OpenCode Go（日志） / Command Code / OpenDesign / NVIDIA… / 刷新 / 用量** 等页签（NVIDIA 及其它免费页按选取出现），默认打开「刷新」（供应商选取表）。
 
 - **OpenCode Go（日志）**：实时日志、最近一次刷新结果，下方拼上滚动 / 每周 / 每月三个订阅余额区间。OpenCode Go 与 Command Code 的刷新日志共用这一条流（Command Code 的行带 `[Command Code]` 前缀）。
 - **Command Code**：`commandcode` 路由的模型表、可用 / 不可用 / 不稳定 / 已排除计数与最近一次结果。它有自己的「刷新」按钮和独立日志（CC 页只刷 `commandcode`），自动刷新计划仍一次覆盖两条订阅路由。
+- **OpenDesign**：`opendesign` 路由（OpenDesign Router，OpenAI 兼容）的模型表与独立探活日志。它有自己的「刷新」按钮（`odRun`，只刷本路由）；探活与对话都消耗工作区额度，且官方无余额查询接口，所以此页刻意没有余量区块。状态快照骑共享 status 轮询（`status().opendesign`）。
 - **NVIDIA**：逐个探活 `nvidia` 路由的模型，把可用清单写回模型目录；「测速」列是历史实测解码速度的加权均值。见下方「NVIDIA 模型探活」。
 - **刷新**：自动刷新开关、执行方式、时间/星期/间隔、下次触发；下面是缩小版的会话块。这条计划同时覆盖 OpenCode Go 与 Command Code。
 - **用量**：三条路由的真实对话用量与实测速度。见下方「用量页」。
 
-顶部操作与状态行跟随当前页签：「OpenCode Go」与「Command Code」页显示「刷新 / 保存」（各页只刷自己的路由），「NVIDIA」页显示它自己的「一键探活 / 保存」——同一个右上角位置，只是换组按钮；「刷新」与「用量」页没有主操作（设置计划的页面不启动任何东西）。
+顶部操作与状态行跟随当前页签：「OpenCode Go」「Command Code」与「OpenDesign」页显示「刷新 / 保存」（各页只刷自己的路由），「NVIDIA」页显示它自己的「一键探活 / 保存」——同一个右上角位置，只是换组按钮；「刷新」与「用量」页没有主操作（设置计划的页面不启动任何东西）。
 
 ### 为什么这样分页
 

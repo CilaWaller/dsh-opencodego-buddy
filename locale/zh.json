@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "OpenCode Go 模型目录刷新",
-    "description": "DeepSeek Harness（DSH）插件：按 baseURL 识别五个供应商并保持模型目录新鲜而诚实——套餐类 OpenCode Go（oc）、Command Code（cc），免费类 NVIDIA（nv）、AMD Developer（amd）、SenseNova（sn）。刷新页顶部表格列出供应商、识别到标识与类别（套餐/免费），可选取 1–3 个；只有被选取的供应商才显示设置页页签与用量卡，逐模型探活并把可用模型写回目录。",
+    "description": "DeepSeek Harness（DSH）插件：按 baseURL 识别六个供应商并保持模型目录新鲜而诚实——套餐类 OpenCode Go（oc）、Command Code（cc）、OpenDesign（od），免费类 NVIDIA（nv）、AMD Developer（amd）、SenseNova（sn）。刷新页顶部表格列出供应商、识别到标识与类别（套餐/免费），可选取 1–3 个；只有被选取的供应商才显示设置页页签与用量卡，逐模型探活并把可用模型写回目录。",
     "detail": "docs/DETAIL.md"
   }
 }

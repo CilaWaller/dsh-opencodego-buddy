@@ -33,7 +33,7 @@ const REQUIRED = psArray('required')
 const COPIED = psArray('files')
 
 /** Files whose relative imports define what the host half needs at runtime. */
-const SOURCES = ['index.js', 'catalog.js', 'commandcode.js', 'nvidia.js', 'free-probe.js', 'providers.js', 'usage-ledger.js', 'typert.host.js', 'client.js', 'free-methods.js']
+const SOURCES = ['index.js', 'catalog.js', 'commandcode.js', 'nvidia.js', 'free-probe.js', 'providers.js', 'usage-ledger.js', 'typert.host.js', 'client.js', 'free-methods.js', 'opendesign.js']
 
 const imports = new Set()
 for (const source of SOURCES) {

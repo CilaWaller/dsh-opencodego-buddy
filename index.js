@@ -28,6 +28,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CC_ROUTE, mountCommandCode } from './commandcode.js'
+import { mountOpenDesign, OD_ROUTE } from './opendesign.js'
 import {
   NEG_HARD_MS,
   NEG_SOFT_MS,
@@ -618,6 +619,9 @@ export function apply(ctx) {
   let cc = null
   /** Why the Command Code half failed to mount; surfaced as its routeError. */
   let ccMountError = ''
+  /** OpenDesign Router probe service (plan-backed, OpenAI-compatible). */
+  let od = null
+  let odMountError = ''
   /** The mounted NVIDIA panel; applyCatalog reaches its service directly. */
   let nvPanel = null
   /** All free-tier probe services, keyed by provider id. */
@@ -1345,7 +1349,7 @@ export function apply(ctx) {
    */
   async function runRefresh(trigger, options = {}) {
     const scope = options.scope || ''
-    const targets = (scope ? [scope] : ['oc', 'cc', 'nv', 'amd', 'sn'])
+    const targets = (scope ? [scope] : ['oc', 'cc', 'od', 'nv', 'amd', 'sn'])
       .filter((id) => PROVIDER_BY_ID.has(id) && selection.includes(id))
     const results = {}
     for (const id of targets) {
@@ -1357,6 +1361,7 @@ export function apply(ctx) {
           force: options.force === true,
           listOnly: schedule.listOnly === true,
         }) : { ok: false, error: ccMountError || 'Command Code 未挂载' }
+        else if (id === 'od') results.od = od ? await od.refresh() : { ok: false, error: odMountError || 'OpenDesign 探活未挂载' }
         else {
           const panel = freePanels[id]
           results[id] = panel && typeof panel.service.refresh === 'function'
@@ -1843,6 +1848,28 @@ export function apply(ctx) {
       return cc.clearLogs()
     },
 
+    /** Start an OpenDesign Router-only refresh (the OD page's own button). */
+    async odRun() {
+      if (!od || typeof od.refresh !== 'function') {
+        return { started: false, reason: odMountError || 'unmounted', at: now() }
+      }
+      // `run()` itself refuses a second concurrent pass, so awaiting it gives
+      // both the start signal and the finished summary in one call.
+      return od.refresh()
+    },
+
+    /** Abort the OpenDesign pass only. */
+    odAbort() {
+      if (!od || typeof od.abort !== 'function') return { aborted: false }
+      return od.abort()
+    },
+
+    /** Empty the OpenDesign log ring (the OD page's clear button). */
+    odClearLogs() {
+      if (!od || typeof od.clearLogs !== 'function') return { cleared: false }
+      return od.clearLogs()
+    },
+
     /** Rewrite a route's catalog to exactly `ids`; unchecked usable ids are
      *  remembered as excluded so probe runs keep them out. */
     async applyCatalog(scope, ids) {
@@ -1881,6 +1908,10 @@ export function apply(ctx) {
       if (key === 'cc') {
         if (!cc) throw new Error(ccMountError || 'Command Code 未挂载')
         return cc.applySelection(ids)
+      }
+      if (key === 'od') {
+        if (!od || typeof od.applySelection !== 'function') throw new Error(odMountError || 'OpenDesign 探活未挂载')
+        return od.applySelection(ids)
       }
       if (key === 'nv') {
         const panel = freePanels.nv || nvPanel
@@ -1927,7 +1958,12 @@ export function apply(ctx) {
       // `running` flag is what keeps the header button honest in that window.
       const ccSnapshot = cc && typeof cc.status === 'function' ? cc.status() : null
       const ccRunning = !!(ccSnapshot && ccSnapshot.running)
-      const busy = running || ccRunning
+      // The OpenDesign probe is a separate service with its own Remote
+      // namespace (`odprobe`), but the card header's single busy light still
+      // covers every route the reader picked.
+      const odSnapshot = od && typeof od.status === 'function' ? od.status() : null
+      const odRunning = !!(odSnapshot && odSnapshot.running)
+      const busy = running || ccRunning || odRunning
       const shownProgress = progress
         ? { ...progress }
         : ccRunning && ccSnapshot.progress
@@ -1973,6 +2009,17 @@ export function apply(ctx) {
               routeError: ccMountError,
             }
           : null),
+        opendesign: odSnapshot || (odMountError
+          ? {
+              running: false,
+              progress: null,
+              models: [],
+              counts: { total: 0, ok: 0, dead: 0, slow: 0, inConfig: 0 },
+              lastRun: null,
+              route: null,
+              routeError: odMountError,
+            }
+          : null),
         schedule: { ...schedule, nextFire: nextFireInfo(schedule, armedAt, Date.now(), lastFiredKey) },
         session: {
           providers: [...sessionCfg.providers],
@@ -2001,6 +2048,10 @@ export function apply(ctx) {
       }
       if (cc && typeof cc.abort === 'function') {
         const result = cc.abort()
+        if (result && result.aborted) aborted = true
+      }
+      if (od && typeof od.abort === 'function') {
+        const result = od.abort()
         if (result && result.aborted) aborted = true
       }
       return { aborted, at: now() }
@@ -2159,10 +2210,35 @@ export function apply(ctx) {
     pushLog('warn', ccMountError)
   }
 
+  // ── OpenDesign Router probe half (own service, own Remote namespace) ──────
+  // OpenDesign is plan-backed like the other two subscriptions, but it is a
+  // plain OpenAI-compatible relay with no session header and no usage
+  // endpoint, so it does not ride the opencode-go pass or share the CC
+  // snapshot: a separate `odprobe` service keeps its catalog cache, state
+  // file and logs independent, exactly like the free probes.
+  try {
+    const odMounted = mountOpenDesign(ctx, {
+      relay,
+      version: PKG_VERSION,
+      log: (level, message) => pushLog(level, `[OpenDesign] ${message}`),
+      editRoute,
+    })
+    od = odMounted.service
+    if (Array.isArray(odMounted.missing) && odMounted.missing.length > 0) {
+      pushLog('error', `OpenDesign 探活方法未实现：${odMounted.missing.join(', ')}`)
+    }
+    if (typeof odMounted.dispose === 'function') ctx.effect(() => () => odMounted.dispose())
+  } catch (error) {
+    od = null
+    odMountError = `OpenDesign 探活未挂载：${error?.message ?? error}`
+    pushLog('warn', odMountError)
+  }
+
   // Schedule check every 30 seconds, using the timer service when present.
   const tick = () => {
     const ccBusy = cc && typeof cc.status === 'function' && cc.status().running === true
-    if (!schedule.enabled || running || ccBusy) return
+    const odBusy = od && typeof od.status === 'function' && od.status().running === true
+    if (!schedule.enabled || running || ccBusy || odBusy) return
     // A successful refresh less than two minutes ago already satisfies any
     // schedule slot; do not immediately run a second one.
     if (lastResult && lastResult.ok) {

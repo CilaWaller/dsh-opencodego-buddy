@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0
+
+- **新增 OpenDesign Router 供应商（套餐类）**：按 baseURL `https://amr-link.open-design.ai/v1` 识别 `od` 路由，独立 `odprobe` 远程命名空间提供 `refresh` / `status` / `applySelection`；逐模型探活 OpenAI 兼容目录并写回 llm-pi-ai，状态与 `~/.dsh/opendesign-buddy-state.json` 独立存储。选取、自动刷新调度、头部忙碌灯与目录写回均已接入。
+- 安装清单 / 打包脚本 / Typert 清单收录 `opendesign.js` 与 `opendesign-methods.js`。
+- 无默认选取变化：默认仍为 `oc / cc / nv`，OpenDesign 需手动勾选。
+
 ## 1.17.2
 
 - **兼容 DSH 0.4.0**：按官方升级指南将 `inject` 中的 `timer` 迁移为 `std:timer`，并从 `ctx.std.timer` 读取定时服务（保留旧 `ctx.timer` 兜底）。0.4.0-rc.1 下插件入口不再因依赖缺失而失败，`ogRefreshPanel` / `setSelection` 可正常注册。

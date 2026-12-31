@@ -42,7 +42,7 @@ const files = [...new Set(pkg.files.flatMap(expand))].sort()
 
 // 导入集合 ⊆ 打包集合。1.10.1 的事故就是这一步没人守：usage-ledger.js 在包里，
 // 安装脚本却不拷它，全新安装整个 bundle 解析失败。打包时再查一次，双保险。
-const SOURCES = ['index.js', 'catalog.js', 'commandcode.js', 'nvidia.js', 'free-probe.js', 'providers.js', 'typert.host.js', 'client.js', 'usage-ledger.js', 'free-methods.js']
+const SOURCES = ['index.js', 'catalog.js', 'commandcode.js', 'nvidia.js', 'free-probe.js', 'providers.js', 'typert.host.js', 'client.js', 'usage-ledger.js', 'free-methods.js', 'opendesign.js']
 for (const source of SOURCES) {
   const body = fs.readFileSync(path.join(repo, source), 'utf8').replace(/^\uFEFF/, '')
   for (const match of body.matchAll(/from\s+'\.\/([^']+)'/g)) {

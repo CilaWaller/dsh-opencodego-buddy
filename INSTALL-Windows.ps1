@@ -157,7 +157,7 @@ if ($Uninstall) {
 $required = @(
   'package.json', 'index.js', 'client.js', 'typert.host.js', 'methods.js',
   'nvidia.js', 'nv-methods.js', 'free-methods.js', 'usage-ledger.js', 'catalog.js', 'commandcode.js',
-  'providers.js', 'free-probe.js',
+  'providers.js', 'free-probe.js', 'opendesign.js',
   'cordis.patch.yml', 'icon.svg', 'INSTALL-Windows.ps1', 'INSTALL.md', 'README.md', 'LICENSE'
 )
 foreach ($name in $required) {
@@ -179,7 +179,7 @@ $districts = @('docs', 'locale')
 $files = @(
   'package.json', 'index.js', 'client.js', 'typert.host.js', 'methods.js',
   'nvidia.js', 'nv-methods.js', 'free-methods.js', 'usage-ledger.js', 'catalog.js', 'commandcode.js',
-  'providers.js', 'free-probe.js',
+  'providers.js', 'free-probe.js', 'opendesign.js',
   'cordis.patch.yml', 'icon.svg', 'INSTALL-Windows.ps1', 'INSTALL.md', 'README.md', 'LICENSE'
 ) | Where-Object { Test-Path -LiteralPath (Join-Path $src $_) }
 # 拷贝清单必须覆盖运行时导入集合（test/install-manifest.test.js 也守这件事）：

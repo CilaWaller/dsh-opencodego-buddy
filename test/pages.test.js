@@ -7,7 +7,7 @@ const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
 // ── tab structure ────────────────────────────────────────────────────────
 
-test('pages: five tabs, in the order of use', () => {
+test('pages: tabs in the order of use (log, CC, OD, free, refresh, usage)', () => {
   // Scope the sweep to the tabItems array: matching `{ id, label }` anywhere
   // in a 2600-line client also catches chart/menu objects and would report a
   // phantom sixth tab the day one is added.
@@ -16,6 +16,7 @@ test('pages: five tabs, in the order of use', () => {
   const block = client.slice(start, client.indexOf('].filter(Boolean)', start))
   assert.match(block, /selection\.includes\('oc'\) \? \{ id: 'log', label: T\.tabLog, badge: ogOkBadge \|\| null \} : null/)
   assert.match(block, /selection\.includes\('cc'\) \? \{ id: 'commandcode', label: T\.tabCommandcode, badge: ccOkBadge \|\| null \} : null/)
+  assert.match(block, /selection\.includes\('od'\) \? \{ id: 'opendesign', label: T\.tabOpendesign, badge: odOkBadge \|\| null \} : null/)
   assert.match(block, /\['nv', 'amd', 'sn'\]\.filter\(\(id\) => selection\.includes\(id\)\)/)
   assert.match(block, /\{ id: 'refresh', label: T\.tabRefresh \}/)
   assert.match(block, /\{ id: 'usage', label: T\.tabUsage \}/)
@@ -26,9 +27,11 @@ test('pages: the provider table opens first so the selection is always reachable
   assert.match(client, /useState\('refresh'\)/)
 })
 
-test('pages: the Command Code panel is the only new panel branch', () => {
-  const branches = [...client.matchAll(/tab === 'commandcode' \? ccPage : null/g)]
-  assert.equal(branches.length, 1, 'the page is mounted once')
+test('pages: the Command Code and OpenDesign panels are each mounted once', () => {
+  const ccBranches = [...client.matchAll(/tab === 'commandcode' \? ccPage : null/g)]
+  assert.equal(ccBranches.length, 1, 'the CC page is mounted once')
+  const odBranches = [...client.matchAll(/tab === 'opendesign' \? odPage : null/g)]
+  assert.equal(odBranches.length, 1, 'the OD page is mounted once')
   assert.doesNotMatch(client, /tab === 'quota'|tab === 'settings'/, 'no stale tab ids came back')
 })
 

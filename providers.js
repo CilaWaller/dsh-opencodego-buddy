@@ -6,7 +6,7 @@
  * classic key remains a fallback for legacy configs that omit baseURL.
  *
  * Two classes of provider are distinguished in the UI:
- *   - 'plan'   subscription-backed: oc (OpenCode Go), cc (Command Code)
+ *   - 'plan'   plan-backed: oc (OpenCode Go), cc (Command Code), od (OpenDesign)
  *   - 'free'   free-tier endpoints: nv (NVIDIA), amd (AMD Developer), sn (SenseNova)
  * The reader picks 1-3 providers; only picked providers appear as tabs and the
  * refresh schedule covers picked plan providers plus picked free providers.
@@ -30,6 +30,15 @@ export const PROVIDERS = [
     base: 'https://api.commandcode.ai/provider/v1',
     route: 'commandcode',
     apiKeyEnv: 'COMMANDCODE_API_KEY',
+  },
+  {
+    id: 'od',
+    label: 'OD',
+    name: 'OpenDesign',
+    kind: 'plan',
+    base: 'https://amr-link.open-design.ai/v1',
+    route: 'opendesign',
+    apiKeyEnv: 'OPENDESIGN_API_KEY',
   },
   {
     id: 'nv',
@@ -128,9 +137,7 @@ export function sanitizeSelection(value, detected = null) {
     if (picked.length >= MAX_SELECTION) return picked
   }
   if (picked.length >= MIN_SELECTION) return picked
-  const order = detected
-    ? [...DEFAULT_SELECTION, ...PROVIDERS.map((p) => p.id)]
-    : PROVIDERS.map((p) => p.id)
+  const order = [...DEFAULT_SELECTION, ...PROVIDERS.map((p) => p.id)]
   for (const id of order) {
     if ((!detected || detected.has(id)) && !picked.includes(id)) picked.push(id)
     if (picked.length >= MAX_SELECTION) break

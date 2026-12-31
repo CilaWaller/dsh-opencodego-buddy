@@ -23,7 +23,11 @@ export const METHODS = [
   { method: 'ccAbort', params: [], result: 'AbortResult' },
   /** Empty the Command Code log ring (the CC page's clear button). */
   { method: 'ccClearLogs', params: [], result: 'ClearResult' },
-  /** Rewrite one route's catalog to the reader's checked ids ('og'|'cc'|'nv'|'amd'|'sn'). */
+  /** OpenDesign's own refresh/cancel/clear (the OD page's buttons). */
+  { method: 'odRun', params: [], result: 'RefreshResult' },
+  { method: 'odAbort', params: [], result: 'AbortResult' },
+  { method: 'odClearLogs', params: [], result: 'ClearResult' },
+  /** Rewrite one route's catalog to the reader's checked ids ('og'|'cc'|'od'|'nv'|'amd'|'sn'). */
   { method: 'applyCatalog', params: [{ name: 'scope', type: 'string' }, { name: 'ids', type: 'array' }], result: 'ClearResult' },
   {
     method: 'status',
