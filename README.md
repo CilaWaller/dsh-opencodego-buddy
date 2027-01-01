@@ -24,7 +24,7 @@ provider key 可任意命名；未写 `baseURL` 时按经典 key 兜底识别。
 ## 刷新、保存与自动刷新
 
 - 供应商页的「刷新 / 一键探活」只作用于当前显示的供应商；刷新页的「刷新全部」按顺序刷新全部已配置供应商；自动刷新计划与「刷新全部」一致（免费类也会发探活请求）。
-- 模型表的「目录」勾选列决定哪些模型留在目录；取消勾选的模型在「保存」后不再写入，后续探活也不会写回。
+- 模型表的「目录」勾选列决定哪些模型留在目录；取消勾选的模型在「保存」后不再写入，后续探活也不会写回。状态为「异常 / 不稳定」的模型也可以勾选并保存，保存后后续探活会保留它；「不可用」与未探测的模型仍不可选。
 - Command Code 的探活请求每轮共用一个 `CommandCode-Session-Id`（该端点自 2026-12-23 起强制要求）。
 - OpenDesign Router 是按工作区额度计费的套餐端点：探活与对话都会消耗套餐用量，且官方无余额查询接口，因此 OD 页不显示余量区块。
 - 「用量」页统计全部供应商的真实对话 token、速度与柱状图；数据只来自 `llm/stream` 包装，探活不计入。
@@ -38,7 +38,7 @@ provider key 可任意命名；未写 `baseURL` 时按经典 key 兜底识别。
 ```bash
 dsh plugin add opencodego-buddy
 # 或指定版本
-dsh plugin add opencodego-buddy@1.19.0
+dsh plugin add opencodego-buddy@1.19.1
 ```
 
 Windows 离线分发包见 `INSTALL-Windows.ps1` 与 `INSTALL.md`。宿主端改动需要完全重启 DSH 后生效。

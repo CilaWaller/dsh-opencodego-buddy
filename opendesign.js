@@ -128,7 +128,8 @@ export function usableIds({ results = {}, configuredIds = [], order = [] } = {})
     const r = results[id]
     if (!r) return false
     if (r.kind === 'ok') return true
-    return r.kind === 'slow' && configured.has(id)
+    // A configured abnormal model stays in the catalog across refresh runs.
+    return ['slow', 'soft', 'auth'].includes(r.kind) && configured.has(id)
   })
 }
 
@@ -437,7 +438,10 @@ export function mountOpenDesign(ctx, { relay, version = '0.0.0', log = null, edi
     abort() { dispose(); return { aborted: true } },
     async applySelection(ids) {
       const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter((v) => typeof v === 'string' && isNonEmpty(v)))]
-      const usableKnown = Object.entries(results).filter(([, r]) => r && r.kind === 'ok').map(([id]) => id)
+      const selectableKinds = new Set(['ok', 'slow', 'soft', 'auth'])
+      const usableKnown = Object.entries(results)
+        .filter(([, r]) => r && selectableKinds.has(r.kind))
+        .map(([id]) => id)
       const usableSet = new Set(usableKnown)
       const selected = wanted.filter((id) => usableSet.has(id))
       if (selected.length === 0) throw new Error('没有可写入的模型：请先探活出可用模型')

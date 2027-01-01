@@ -1047,15 +1047,17 @@ export function mountCommandCode(ctx, { relay, version = '0.0.0', log, editRoute
     })()
   }
 
-  /** Rewrite the catalog to exactly `ids`; the rest of the usable set is
-   *  remembered as excluded so the next probe run keeps them out. Only usable
-   *  ids may be selected — an unprobed model must not enter the route. */
+  /** Rewrite the catalog to exactly `ids`; the rest of the selectable set is
+   *  remembered as excluded so the next probe run keeps them out. Healthy and
+   *  abnormal (slow/soft) ids may be selected — dead and unprobed models must
+   *  not enter the route. */
   async function applySelection(ids) {
     const wanted = [...new Set((Array.isArray(ids) ? ids : [])
       .filter((v) => typeof v === 'string' && isNonEmpty(v)))]
+    const selectableKinds = new Set(['ok', 'slow', 'soft', 'auth'])
     const usableKnown = new Set([
       ...Object.entries(modelStates)
-        .filter(([, st]) => st && st.kind === 'ok')
+        .filter(([, st]) => st && selectableKinds.has(st.kind))
         .map(([id]) => id),
       ...(catalogCache?.usableIds || []),
     ])

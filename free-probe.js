@@ -131,7 +131,9 @@ export function usableIds({ results = {}, configuredIds = [], order = [] } = {})
     const r = results[id]
     if (!r) return false
     if (r.kind === 'ok') return true
-    return r.kind === 'slow' && configured.has(id)
+    // A configured abnormal model stays in the catalog across refresh runs;
+    // the reader can uncheck it explicitly if they do not want it kept.
+    return ['slow', 'soft', 'auth'].includes(r.kind) && configured.has(id)
   })
 }
 
@@ -490,8 +492,9 @@ export function mountFreeProbe(ctx, {
     async applySelection(ids) {
       const wanted = [...new Set((Array.isArray(ids) ? ids : [])
         .filter((v) => typeof v === 'string' && isNonEmpty(v)))]
+      const selectableKinds = new Set(['ok', 'slow', 'soft', 'auth'])
       const usableKnown = Object.entries(results)
-        .filter(([, r]) => r && r.kind === 'ok')
+        .filter(([, r]) => r && selectableKinds.has(r.kind))
         .map(([id]) => id)
       const usableSet = new Set(usableKnown)
       const selected = wanted.filter((id) => usableSet.has(id))

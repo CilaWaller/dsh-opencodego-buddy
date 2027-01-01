@@ -835,3 +835,33 @@ test('commandcode: applySelection rewrites the catalog and keeps the rest out', 
       ['cc/beta'], 'the exclusion survives a refresh')
   })
 })
+
+test('commandcode: an abnormal (slow) model can be selected and saved', async () => {
+  await inScratchDir(async (dir) => {
+    const mod = await loadCommandCode(dir)
+    const relay = fakeRelay({
+      models: [{ id: 'cc/ok', name: 'OK' }, { id: 'cc/slow', name: 'Slow' }, { id: 'cc/dead', name: 'Dead' }],
+      probe: (id) => {
+        if (id === 'cc/ok') return response(200, { choices: [] })
+        if (id === 'cc/slow') return response(500, { error: { message: 'upstream exploded' } })
+        return response(404, { error: { message: 'not found' } })
+      },
+    })
+    const { state, mounted } = mountFor(mod, {
+      route: { api: 'openai-completions', baseURL: 'https://cc.example/v1', models: [] },
+      relay,
+    })
+    await mounted.run({ trigger: 'test', force: true })
+    const slow = mounted.status().models.find((m) => m.id === 'cc/slow')
+    assert.equal(slow.kind, 'slow', 'the 500 model is classified as abnormal')
+    assert.deepEqual(state.override.providers[CC_ROUTE].models.map((m) => m.id), ['cc/ok'],
+      'the abnormal unconfigured model is not written automatically')
+
+    const result = await mounted.applySelection(['cc/slow'])
+    assert.equal(result.ok, true, 'the abnormal model can be selected')
+    assert.deepEqual(state.override.providers[CC_ROUTE].models.map((m) => m.id), ['cc/slow'])
+    await mounted.run({ trigger: 'test', force: true })
+    assert.deepEqual(state.override.providers[CC_ROUTE].models.map((m) => m.id), ['cc/slow'],
+      'the configured abnormal model survives the next refresh')
+  })
+})

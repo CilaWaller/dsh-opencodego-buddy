@@ -64,12 +64,20 @@ function relayFetch(calls) {
           data: [
             { id: entry.okId, name: 'Usable Model' },
             { id: entry.deadId, name: 'Dead Model' },
+            { id: `${entry.okId}-slow`, name: 'Slow Model' },
           ],
         }),
       }
     }
     const model = JSON.parse(init.body).model
     if (model === entry.okId) return { ok: true, status: 200, text: async () => '{}' }
+    if (model === `${entry.okId}-slow`) {
+      return {
+        ok: false,
+        status: 429,
+        text: async () => JSON.stringify({ error: { message: 'rate limited' } }),
+      }
+    }
     return {
       ok: false,
       status: 403,
@@ -94,16 +102,19 @@ async function inScratchDir(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'og-all-'))
   const keys = [
     'OPENCODEGO_BUDDY_STATE', 'OPENCODEGO_BUDDY_USAGE_FILE', 'OPENDESIGN_BUDDY_STATE',
-    'NVIDIA_BUDDY_STATE', 'AMD_BUDDY_STATE', 'SENSENOVA_BUDDY_STATE', 'COMMANDCODE_BUDDY_STATE',
+    'NV_BUDDY_STATE', 'AMD_BUDDY_STATE', 'SN_BUDDY_STATE', 'COMMANDCODE_BUDDY_STATE',
     'DSH_INSTALL_DIR',
   ]
   const prev = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
   process.env.OPENCODEGO_BUDDY_STATE = join(dir, 'state.json')
   process.env.OPENCODEGO_BUDDY_USAGE_FILE = join(dir, 'usage.json')
   process.env.OPENDESIGN_BUDDY_STATE = join(dir, 'od-state.json')
-  process.env.NVIDIA_BUDDY_STATE = join(dir, 'nv-state.json')
+  // free-probe.js keys its state by provider id: nv → NV_BUDDY_STATE, sn →
+  // SN_BUDDY_STATE. Using NVIDIA_BUDDY_STATE / SENSENOVA_BUDDY_STATE here
+  // writes the test fixtures into the real ~/.dsh state files.
+  process.env.NV_BUDDY_STATE = join(dir, 'nv-state.json')
   process.env.AMD_BUDDY_STATE = join(dir, 'amd-state.json')
-  process.env.SENSENOVA_BUDDY_STATE = join(dir, 'sn-state.json')
+  process.env.SN_BUDDY_STATE = join(dir, 'sn-state.json')
   process.env.COMMANDCODE_BUDDY_STATE = join(dir, 'cc-state.json')
   delete process.env.DSH_INSTALL_DIR
   try {
@@ -163,6 +174,41 @@ test('refreshAll refreshes every configured provider, free tiers included', asyn
       for (const [, , deadId] of CATALOGS) {
         assert.ok(calls.some((c) => c.body && c.body.model === deadId), `${deadId} was probed`)
       }
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+})
+
+test('a saved abnormal (slow) free-tier model is selectable and survives refresh', async () => {
+  await inScratchDir(async () => {
+    const realFetch = globalThis.fetch
+    const calls = []
+    globalThis.fetch = relayFetch(calls)
+    const routes = {
+      nvidia: { apiKeyEnv: 'NVIDIA_API_KEY', api: 'openai-completions', baseURL: CATALOGS[3][0], models: [] },
+    }
+    const services = {}
+    const { ctx } = fakeCtx(services, routes)
+    const { apply } = await import('../index.js')
+    try {
+      await apply(ctx)
+      const service = services.ogRefreshPanel
+      service.refreshAll(true)
+      await waitIdle(service)
+      assert.deepEqual(routes.nvidia.models.map((m) => m.id), ['nv-ok'],
+        'only the healthy unconfigured model is written automatically')
+      assert.ok(calls.some((c) => c.body && c.body.model === 'nv-ok-slow'),
+        'the 429 model was probed and classified abnormal')
+
+      const saved = await service.applyCatalog('nv', ['nv-ok-slow'])
+      assert.equal(saved.ok, true, 'the abnormal free-tier model can be selected')
+      assert.deepEqual(routes.nvidia.models.map((m) => m.id), ['nv-ok-slow'])
+
+      service.refreshAll(true)
+      await waitIdle(service)
+      assert.deepEqual(routes.nvidia.models.map((m) => m.id), ['nv-ok-slow'],
+        'the configured abnormal model survives the next refresh')
     } finally {
       globalThis.fetch = realFetch
     }

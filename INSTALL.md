@@ -1,4 +1,4 @@
-# opencodego-buddy 安装说明（换电脑用）v1.19.0
+# opencodego-buddy 安装说明（换电脑用）v1.19.1
 
 按 baseURL 识别并维护六个供应商的模型目录：套餐类 `oc`（OpenCode Go）/ `cc`（Command Code）/ `od`（OpenDesign），免费类 `nv`（NVIDIA）/ `amd`（AMD Developer）/ `sn`（SenseNova）。设置页只有三个页签：**供应商**（下拉切换查看和管理任一供应商）/ **刷新**（刷新全部与自动刷新计划）/ **用量**（全部供应商）。插件代码复制到目标电脑的 DSH profile 内部，不依赖开发目录，测试目录不会一起复制。
 
@@ -7,7 +7,7 @@
 - **设置 → 模型目录刷新**：三个页签「供应商 / 刷新 / 用量」。供应商页下拉可选择全部六个供应商；未配置的标注「未检测到」。
 - **套餐类**：OpenCode Go 供应商页显示刷新日志与滚动 / 每周 / 每月订阅余额；Command Code 页显示模型表、独立刷新日志与账户信息，每轮 CC 探活共用一个 `CommandCode-Session-Id`（2026-12-23 起端点强制要求）；OpenDesign 页显示 OpenDesign 模型表与独立探活日志（工作区额度计费，官方无余额接口，不显示余量）。
 - **免费类**：NV / AMD / SN 各自一键探活全部模型，显示可用性、延迟与历史实测速度，把可用的写回目录。
-- **模型目录勾选保存**：三张模型表的「目录」列决定哪些模型留在目录；取消勾选后保存不再写入，后续探活也不会写回。
+- **模型目录勾选保存**：各供应商模型表的「目录」列决定哪些模型留在目录；取消勾选后保存不再写入，后续探活也不会写回。异常 / 不稳定模型也可勾选并保存，保存后后续探活会保留；不可用与未探测的模型仍不可选。
 - **刷新全部 / 自动刷新**：按顺序刷新所有已配置供应商（含免费类，会探活并向上游发请求）；各供应商页的「刷新 / 一键探活」只刷新当前供应商，不再有 1–3 个选取上限。
 - **用量**：统计全部供应商的真实对话 token、速度与柱状图；数据来自 `llm/stream` 包装，探活不计入。
 - **状态文件**：`~/.dsh/opencodego-buddy-state.json`、`commandcode-buddy-state.json`、`opendesign-buddy-state.json`、`nvidia-buddy-state.json`、`amd-buddy-state.json`、`sensenova-buddy-state.json` 与 `opencodego-buddy-usage.json`。

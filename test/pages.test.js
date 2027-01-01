@@ -475,8 +475,11 @@ function remoteStubs() {
       status: async () => ({
         running: false, progress: null, route: { models: [] }, routeError: null,
         lastRun: { at: new Date().toISOString(), elapsedMs: 4_200, error: null },
-        counts: { total: 3, ok: 2, dead: 1, slow: 0, inConfig: 2 },
-        models: [{ id: 'nvidia/m-a', kind: 'ok', ms: 320, status: 200, inConfig: true, note: '' }],
+        counts: { total: 4, ok: 2, dead: 1, slow: 1, inConfig: 2 },
+        models: [
+          { id: 'nvidia/m-a', kind: 'ok', ms: 320, status: 200, inConfig: true, note: '' },
+          { id: 'nvidia/m-slow', kind: 'slow', ms: 900, status: 429, inConfig: false, note: '' },
+        ],
       }),
       refresh: async () => ({ started: true }),
     },
@@ -645,6 +648,42 @@ test('pages: exactly three tabs and the provider dropdown lists all six provider
   await settle()
   const refreshText = printed(runtime)
   assert.doesNotMatch(refreshText, /识别到标识|选取此供应商|最多选取/, 'the old 1-3 selection table is gone')
+})
+
+test('pages: abnormal models have enabled checkboxes and can be saved', async () => {
+  const applied = []
+  const { runtime, root } = await loadPanel({
+  }, (remotes) => {
+    remotes['remote.ogrefresh'].applyCatalog = async (scope, ids) => {
+      applied.push({ scope, ids })
+      return { ok: true }
+    }
+  })
+  await settle()
+  await selectProvider(root, 'nv')
+  await settle()
+  runtime.assertClean('the NVIDIA provider page with an abnormal model')
+  const slowRow = collect(root.output, (node) => (
+    node.type === 'tr' && node.props && node.props['data-kind'] === 'slow' ? [node] : []
+  ))[0]
+  assert.ok(slowRow, 'the abnormal row is rendered')
+  const box = collect(slowRow, (node) => (node.type === 'input' ? [node] : []))[0]
+  assert.ok(box, 'the abnormal row has a catalog checkbox')
+  assert.equal(box.props.disabled, false, 'the abnormal model checkbox is enabled')
+  const save = collect(root.output, (node) => (
+    node.type === 'button'
+    && node.props
+    && node.props.role !== 'tab'
+    && includesText(node, '保存')
+      ? [node]
+      : []
+  ))[0]
+  assert.ok(save, 'the Save button is present')
+  save.props.onClick()
+  await settle()
+  assert.equal(applied.length, 1, 'saving calls applyCatalog once')
+  assert.equal(applied[0].scope, 'nv')
+  assert.ok(applied[0].ids.includes('nvidia/m-slow'), 'the checked abnormal model is sent to the host')
 })
 
 test('polling: only the mounted tab asks the host, and unmounting stops it', async () => {

@@ -595,7 +595,14 @@ window.__ModuleLoader__.load({
 
     /** Pending per-route checkbox selections; null = follow the snapshot. */
     const keepSelection = { og: null, cc: null, od: null, nv: null, amd: null, sn: null }
-    const isUsableKind = (kind) => kind === 'ok' || kind === 'carried'
+    /**
+     * Models the reader may tick into the catalog. "Abnormal" models (slow /
+     * soft / auth) are selectable on purpose: a timeout or a transient failure
+     * does not mean the reader may never use that model. Dead / excluded /
+     * unknown verdicts stay disabled.
+     */
+    const isSelectableKind = (kind) => kind === 'ok' || kind === 'carried'
+      || kind === 'slow' || kind === 'soft' || kind === 'auth'
 
     /** The ids a route's save would write: the pending set, or the snapshot's
      *  default (every usable id the reader has not unchecked). */
@@ -603,7 +610,7 @@ window.__ModuleLoader__.load({
       const pending = keepSelection[route]
       if (pending) return [...pending]
       return rows
-        .filter((m) => isUsableKind(m.kind) && !(excluded || []).includes(m.id))
+        .filter((m) => isSelectableKind(m.kind) && !(excluded || []).includes(m.id))
         .map((m) => m.id)
     }
 
@@ -620,7 +627,7 @@ window.__ModuleLoader__.load({
      *  the select-all toggle rewrites the whole set, so the boxes must
      *  repaint from the cache (bump re-renders the page). */
     const keepCell = (route, rows, excluded, bump) => (m) => {
-      const usable = isUsableKind(m.kind)
+      const usable = isSelectableKind(m.kind)
       const pending = keepSelection[route]
       const checked = pending ? pending.has(m.id) : usable && !(excluded || []).includes(m.id)
       return h('td', { className: 'ogr-nvKeep' },
@@ -637,7 +644,7 @@ window.__ModuleLoader__.load({
     /** The select-all / deselect-all toggle under a model table: one button,
      *  the label names the action the next click performs. */
     const keepAllButton = (route, rows, excluded, bump, disabled) => {
-      const usableIds = rows.filter((m) => isUsableKind(m.kind)).map((m) => m.id)
+      const usableIds = rows.filter((m) => isSelectableKind(m.kind)).map((m) => m.id)
       const selected = new Set(effectiveSelection(route, rows, excluded))
       const allSelected = usableIds.length > 0 && usableIds.every((id) => selected.has(id))
       return h('div', { className: 'ogr-keepBar' },
@@ -1523,7 +1530,10 @@ function QuotaCards() {
           err: error || data.routeError || null,
           // The save button lives in the card header, so the page also ships
           // the two inputs it needs: usable ids and the host's exclusions.
-          ids: models.filter((m) => isUsableKind(m.kind)).map((m) => m.id),
+          // The free provider pages hold their models inside NvTab, so the
+          // report carries the already-resolved checked ids (respecting the
+          // reader's pending checkboxes and the persisted exclusions).
+          ids: effectiveSelection(provider, models, Array.isArray(data.excluded) ? data.excluded : []),
           excluded: Array.isArray(data.excluded) ? data.excluded : [],
         }
         const before = lastReport.current
@@ -2381,6 +2391,17 @@ function QuotaCards() {
         }
       }
 
+      /** Free pages already resolved their checked ids inside NvTab. */
+      const doApplyIds = async (scope, ids) => {
+        setError('')
+        try {
+          unwrap(await api().applyCatalog(scope, ids), 'applyCatalog')
+          keepSelection[scope] = null
+        } catch (e) {
+          setError(e.message)
+        }
+      }
+
       const saveSchedule = async (next) => {
         const confirmed = schedule
         setSchedule(next) // optimistic
@@ -3003,8 +3024,7 @@ function QuotaCards() {
             h('button', {
               className: 'ogr-btn', title: T.saveHint,
               disabled: freeBusy || !Array.isArray(freeReport.ids) || freeReport.ids.length === 0,
-              onClick: () => void doApply(providerView, Array.isArray(freeReport.ids) ? freeReport.ids : [],
-                Array.isArray(freeReport.excluded) ? freeReport.excluded : []),
+              onClick: () => void doApplyIds(providerView, Array.isArray(freeReport.ids) ? freeReport.ids : []),
             }, T.save))
         : onProviders
           ? h('div', { className: 'ogr-headActions' },

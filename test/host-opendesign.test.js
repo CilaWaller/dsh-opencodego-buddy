@@ -173,6 +173,13 @@ test('applyCatalog(od) rewrites the catalog from checked ids', async () => {
       const written = await service.applyCatalog('od', ['deepseek-v4.1-flash'])
       assert.equal(written.ok, true)
       assert.deepEqual(routes.opendesign.models.map((m) => m.id), ['deepseek-v4.1-flash'])
+
+      // An abnormal (the 403 model above is classified auth → shown as
+      // abnormal) model is selectable too, so a transient/quota problem does
+      // not lock the reader out of keeping it in the catalog.
+      const abnormal = await service.applyCatalog('od', ['od-dead'])
+      assert.equal(abnormal.ok, true, 'the abnormal model can be selected')
+      assert.deepEqual(routes.opendesign.models.map((m) => m.id), ['od-dead'])
     } finally {
       globalThis.fetch = realFetch
     }

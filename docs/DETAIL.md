@@ -163,7 +163,7 @@ NVIDIA 的 `GET /v1/models` 回答的是「这个账号能看到什么」，不�
 
 - **已存在的模型条目原样保留**（`name`、`contextWindow`、`maxTokens`、`input`、`reasoningEfforts`、`compat`）。
 - **新模型只写 `id` 与由 id 推导的显示名**，容量交给 pi-ai 的路由默认值：pi-ai 的内置目录只描述 NVIDIA 20 个模型，凭空编一个 `contextWindow` 会让请求被静默切成错误尺寸。
-- **可用**的写入；**异常**的只在它本来就在目录里时保留（一次限流不该删掉一个能用的模型）；**不可用**的一律不写。
+- **可用**的自动写入；**异常**的可在供应商页勾选并保存，已配置的异常模型在后续探活中保留（一次限流不该删掉一个能用的模型）；**不可用**的一律不写。
 - 没有任何可用模型时拒绝写入，不会清空目录。
 
 ### 分段行为
@@ -221,4 +221,4 @@ NVIDIA 的 `GET /v1/models` 回答的是「这个账号能看到什么」，不�
 - 若当前默认模型不在本次可用列表中，日志会给出提示；刷新后请到模型选择器改选。
 - 单个模型可能因冷启动而慢（实测 `moonshotai/kimi-k3.1-pro` 超过 25 秒），状态记为「异常」而不是「不可用」。
 - 探活结果与延迟按路由分别落盘：`~/.dsh/opencodego-buddy-state.json`（opencode-go）、`~/.dsh/commandcode-buddy-state.json`（commandcode）、`~/.dsh/opendesign-buddy-state.json`（opendesign）、`~/.dsh/nvidia-buddy-state.json` / `amd-buddy-state.json` / `sensenova-buddy-state.json`（免费类），重启后表格不会空着。
-- 测试：在源码目录运行 `npm test`（Node 内置 `node:test`，180 项：覆盖用量解析、调度计算、目录规划等纯函数，NVIDIA 的状态分类 / 保留规则 / 条目合并、Command Code 的第二次串行刷新与 400/403 归类、全供应商刷新、两边 401 不写假状态、无状态首跑保留已配置模型、目录写入的 HMR 事务逃逸、用量账本的窗口闸门与加权速率、`llm/stream` 包装器（经真实宿主半边驱动）、三个页签与供应商下拉、语言键与 CSS 类一致性，以及最小 React 运行时的渲染冒烟）。
+- 测试：在源码目录运行 `npm test`（Node 内置 `node:test`，183 项：覆盖用量解析、调度计算、目录规划等纯函数，NVIDIA 的状态分类 / 保留规则 / 条目合并、Command Code 的第二次串行刷新与 400/403 归类、全供应商刷新、异常模型选定与保存、两边 401 不写假状态、无状态首跑保留已配置模型、目录写入的 HMR 事务逃逸、用量账本的窗口闸门与加权速率、`llm/stream` 包装器（经真实宿主半边驱动）、三个页签与供应商下拉、语言键与 CSS 类一致性，以及最小 React 运行时的渲染冒烟）。
