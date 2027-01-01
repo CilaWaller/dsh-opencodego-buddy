@@ -179,14 +179,13 @@ test('applyCatalog(od) rewrites the catalog from checked ids', async () => {
   })
 })
 
-test('an unpicked OpenDesign route is not probed', async () => {
+test('refreshAll probes the configured OpenDesign route without any selection', async () => {
   await inScratchDir(async () => {
     const realFetch = globalThis.fetch
     const calls = []
     globalThis.fetch = relayFetch(calls)
     const routes = {
       opendesign: { apiKeyEnv: 'OPENDESIGN_API_KEY', api: 'openai-completions', baseURL: 'https://amr-link.open-design.ai/v1', models: [] },
-      nvidia: { apiKeyEnv: 'NVIDIA_API_KEY', models: [] },
     }
     const services = {}
     const { ctx } = fakeCtx(services, routes)
@@ -194,13 +193,17 @@ test('an unpicked OpenDesign route is not probed', async () => {
     try {
       await apply(ctx)
       const service = services.ogRefreshPanel
-      // The fake selection starts as the default (oc/cc/nv): no od, no amd/sn.
-      const saved = JSON.parse(JSON.stringify(routes.opendesign.models))
-      await service.refresh(true)
+      // No selection is stored at all now: the configured OpenDesign route is
+      // part of the all-provider pass.
+      const started = service.refreshAll(true)
+      assert.equal(started.started, true, 'refreshAll starts the pass')
       await waitIdle(service)
-      assert.deepEqual(routes.opendesign.models, saved, 'the OpenDesign catalog is untouched')
-      assert.ok(!calls.some((c) => c.url.includes('amr-link.open-design.ai')),
-        'no request reached the OpenDesign relay')
+      assert.deepEqual(routes.opendesign.models.map((m) => m.id), ['deepseek-v4.1-flash'])
+      assert.ok(calls.length > 0 && calls.every((c) => c.url.includes('amr-link.open-design.ai')),
+        'only the configured OpenDesign route was contacted')
+      const status = service.status()
+      assert.equal(status.opendesign.lastRun.error ?? null, null, 'the OpenDesign pass completed')
+      assert.equal(status.opendesign.counts.ok, 1)
     } finally {
       globalThis.fetch = realFetch
     }

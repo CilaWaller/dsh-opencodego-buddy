@@ -13,9 +13,10 @@
  */
 
 export const METHODS = [
-  /** Provider discovery and 1-3 selection (persisted in the plugin state). */
+  /** Provider discovery: every provider is active at once. */
   { method: 'providers', params: [], result: 'ProvidersResult' },
-  { method: 'setSelection', params: [{ name: 'ids', type: 'array' }], result: 'ProvidersResult' },
+  /** Refresh every configured provider in sequence (the Refresh page's button). */
+  { method: 'refreshAll', params: [{ name: 'force', type: 'boolean' }], result: 'RefreshResult' },
   { method: 'refresh', params: [{ name: 'force', type: 'boolean' }], result: 'RefreshResult' },
   { method: 'abort', params: [], result: 'AbortResult' },
   /** Command Code's own refresh/cancel (the CC page's buttons). */

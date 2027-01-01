@@ -8,8 +8,9 @@
  * Two classes of provider are distinguished in the UI:
  *   - 'plan'   plan-backed: oc (OpenCode Go), cc (Command Code), od (OpenDesign)
  *   - 'free'   free-tier endpoints: nv (NVIDIA), amd (AMD Developer), sn (SenseNova)
- * The reader picks 1-3 providers; only picked providers appear as tabs and the
- * refresh schedule covers picked plan providers plus picked free providers.
+ * Every provider is active at once: the reader switches the provider page's
+ * dropdown instead of picking a subset, and the all-provider refresh covers
+ * every configured route.
  */
 
 export const PROVIDERS = [
@@ -70,9 +71,7 @@ export const PROVIDERS = [
 ]
 
 export const PROVIDER_BY_ID = new Map(PROVIDERS.map((p) => [p.id, p]))
-export const DEFAULT_SELECTION = ['oc', 'cc', 'nv']
-export const MIN_SELECTION = 1
-export const MAX_SELECTION = 3
+export const PROVIDER_IDS = PROVIDERS.map((p) => p.id)
 /** The three free-tier providers are probed by the generic free-probe service. */
 export const FREE_PROVIDERS = PROVIDERS.filter((p) => p.kind === 'free')
 
@@ -121,32 +120,6 @@ export function detectProviders(providers) {
 
 function isNonEmpty(v) {
   return typeof v === 'string' && v.trim().length > 0
-}
-
-/**
- * Sanitize a selection: valid, unique ids, up to MAX_SELECTION.
- * `detected` is advisory for the fallback only: explicit user picks are NEVER
- * silently dropped just because a route is not currently configured, so a
- * temporary config reload cannot rewrite the reader's saved choice.
- */
-export function sanitizeSelection(value, detected = null) {
-  const valid = new Set(PROVIDERS.map((p) => p.id))
-  const picked = []
-  for (const id of (Array.isArray(value) ? value : [])) {
-    if (valid.has(id) && !picked.includes(id)) picked.push(id)
-    if (picked.length >= MAX_SELECTION) return picked
-  }
-  if (picked.length >= MIN_SELECTION) return picked
-  const order = [...DEFAULT_SELECTION, ...PROVIDERS.map((p) => p.id)]
-  for (const id of order) {
-    if ((!detected || detected.has(id)) && !picked.includes(id)) picked.push(id)
-    if (picked.length >= MAX_SELECTION) break
-  }
-  if (picked.length === 0) for (const id of PROVIDERS.map((p) => p.id)) {
-    picked.push(id)
-    if (picked.length >= MAX_SELECTION) break
-  }
-  return picked.slice(0, MAX_SELECTION)
 }
 
 export function planProviders() {

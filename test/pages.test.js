@@ -7,38 +7,41 @@ const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
 // ── tab structure ────────────────────────────────────────────────────────
 
-test('pages: tabs in the order of use (log, CC, OD, free, refresh, usage)', () => {
+test('pages: three tabs in the order providers, refresh, usage', () => {
   // Scope the sweep to the tabItems array: matching `{ id, label }` anywhere
   // in a 2600-line client also catches chart/menu objects and would report a
   // phantom sixth tab the day one is added.
   const start = client.indexOf('const tabItems = [')
   assert.ok(start > 0, 'the tab array exists')
   const block = client.slice(start, client.indexOf('].filter(Boolean)', start))
-  assert.match(block, /selection\.includes\('oc'\) \? \{ id: 'log', label: T\.tabLog, badge: ogOkBadge \|\| null \} : null/)
-  assert.match(block, /selection\.includes\('cc'\) \? \{ id: 'commandcode', label: T\.tabCommandcode, badge: ccOkBadge \|\| null \} : null/)
-  assert.match(block, /selection\.includes\('od'\) \? \{ id: 'opendesign', label: T\.tabOpendesign, badge: odOkBadge \|\| null \} : null/)
-  assert.match(block, /\['nv', 'amd', 'sn'\]\.filter\(\(id\) => selection\.includes\(id\)\)/)
+  assert.match(block, /\{ id: 'providers', label: T\.tabProviders \}/)
   assert.match(block, /\{ id: 'refresh', label: T\.tabRefresh \}/)
   assert.match(block, /\{ id: 'usage', label: T\.tabUsage \}/)
-  assert.match(client, /tabItems = \[[\s\S]*?\]\.filter\(Boolean\)/, 'the tab list drops unpicked providers')
+  assert.equal([...block.matchAll(/\{ id: '/g)].length, 3, 'exactly three tab entries exist')
+  assert.doesNotMatch(block, /selection/, 'no provider selection gates the tabs')
 })
 
-test('pages: the provider table opens first so the selection is always reachable', () => {
-  assert.match(client, /useState\('refresh'\)/)
+test('pages: the Providers page opens first with a provider dropdown', () => {
+  assert.match(client, /useState\('providers'\)/)
+  assert.match(client, /useState\('oc'\)/)
+  assert.match(client, /className: 'ogr-input ogr-providerSelect'/)
+  assert.match(client, /PROVIDER_META\.map\(\(p\) => \{/)
+  assert.doesNotMatch(client, /setSelection|toggleProvider/, 'no 1-3 selection toggle remains')
 })
 
-test('pages: the Command Code and OpenDesign panels are each mounted once', () => {
-  const ccBranches = [...client.matchAll(/tab === 'commandcode' \? ccPage : null/g)]
-  assert.equal(ccBranches.length, 1, 'the CC page is mounted once')
-  const odBranches = [...client.matchAll(/tab === 'opendesign' \? odPage : null/g)]
-  assert.equal(odBranches.length, 1, 'the OD page is mounted once')
+test('pages: the Provider page switches its content by provider id', () => {
+  assert.match(client, /providerView === 'oc'[\s\S]*?h\('div', null, logPage, h\(QuotaCards\)\)/)
+  assert.match(client, /providerView === 'cc'[\s\S]*?ccPage/)
+  assert.match(client, /providerView === 'od'[\s\S]*?odPage/)
+  assert.equal([...client.matchAll(/onProviders \? providersPage : null/g)].length, 1,
+    'the provider page shell is mounted once')
   assert.doesNotMatch(client, /tab === 'quota'|tab === 'settings'/, 'no stale tab ids came back')
 })
 
 // ── what each page carries ───────────────────────────────────────────────
 
 test('log page: the three balance windows hang under the log, with no sidebar switch', () => {
-  assert.match(client, /tab === 'log' \? h\('div', null, logPage, h\(QuotaCards\)\) : null/)
+  assert.match(client, /providerView === 'oc'[\s\S]*?h\('div', null, logPage, h\(QuotaCards\)\)/)
   // The switch moved to the refresh page; leaving it here would put a display
   // control between the reader and the numbers it controls.
   assert.doesNotMatch(client, /tab === 'quota'/)
@@ -51,7 +54,7 @@ test('log page: the balance block keeps its own heading', () => {
 
 test('refresh page: the compact session block sits below the schedule', () => {
   assert.match(client,
-    /tab === 'refresh'\s*\?\s*h\('div', null, refreshPage, sessionPage\)\s*: null/)
+    /onRefresh\s*\?\s*h\('div', null, refreshPage, sessionPage\)\s*: null/)
   // The sidebar quota chip was removed outright: no toggle, no remote call.
   assert.doesNotMatch(client, /function SidebarToggle\(/)
   assert.doesNotMatch(client, /setSidebar/)
@@ -88,11 +91,14 @@ test('nvidia page: the rate column reads as history, not as this run', () => {
   assert.match(client, /History, not this run/)
 })
 
-test('usage page: all three routes are named before any number', () => {
+test('usage page: every route is named before any number', () => {
   assert.match(client, /T\.usageRouteOg/)
   assert.match(client, /T\.usageRouteCc/)
+  assert.match(client, /T\.usageRouteOd/)
   assert.match(client, /T\.usageRouteNv/)
-  assert.match(client, /const usageRoutes = \[[\s\S]*?\]\s*const routeCards = usageRoutes\.map/)
+  assert.match(client, /T\.usageRouteAmd/)
+  assert.match(client, /T\.usageRouteSn/)
+  assert.match(client, /const usageRoutes = PROVIDER_IDS\.map\(\(id\) => keyFor\(id\)\)\s*const routeCards = usageRoutes\.map/)
 })
 
 test('usage page: the ledger method is the only data source', () => {
@@ -221,13 +227,14 @@ test('pages: the probe button sits in the card header, next to where refresh liv
   assert.doesNotMatch(client, /ogr-nvProbe/)
 })
 
-test('pages: the schedule page carries no route buttons', () => {
-  // A schedule page sets a rule; it starts nothing. Refresh/cancel there
-  // would act on a route the reader is not looking at.
-  assert.match(client, /const showActions = tab === 'log' \|\| onCommandcode/)
-  assert.doesNotMatch(client, /tab === 'log' \|\| tab === 'refresh'/)
-  // The status line still follows the tab, which is what the header says.
-  assert.match(client, /const onFree = \['nv', 'amd', 'sn'\]\.includes\(tab\)/)
+test('pages: the Refresh page carries the all-provider refresh button', () => {
+  // The Refresh page is where all configured providers are refreshed in one
+  // pass; its button is wired to refreshAll, not to any single provider.
+  assert.match(client, /const doRefreshAll = async \(\) => \{[\s\S]*?api\(\)\.refreshAll\(true\)/)
+  assert.match(client, /onRefresh\s*\?\s*h\('div', \{ className: 'ogr-headActions' \},/)
+  assert.match(client, /T\.refreshAllHint/)
+  assert.match(client, /const onFree = onProviders && \['nv', 'amd', 'sn'\]\.includes\(providerView\)/)
+  assert.doesNotMatch(client, /const showActions =/)
 })
 
 test('pages: 1.13.0 — the six presentation changes are real', () => {
@@ -453,13 +460,13 @@ function remoteStubs() {
         detected: [
           { id: 'oc', key: 'opencode-go', name: 'OpenCode Go', configured: true },
           { id: 'cc', key: 'commandcode', name: 'Command Code', configured: false },
+          { id: 'od', key: 'opendesign', name: 'OpenDesign', configured: true },
           { id: 'nv', key: 'nvidia', name: 'NVIDIA', configured: true },
           { id: 'amd', key: 'amd', name: 'AMD Developer', configured: true },
           { id: 'sn', key: 'sensenova', name: 'SenseNova', configured: true },
         ],
-        selection: ['oc', 'cc', 'nv'], min: 1, max: 3,
       }),
-      setSelection: async (ids) => ({ detected: [], selection: ids }),
+      refreshAll: async () => ({ started: true }),
       setSchedule: async (next) => next,
       clearLogs: async () => ({ ok: true }),
       refreshUsage: async () => ({}),
@@ -564,9 +571,7 @@ async function loadPanel(counts, overrides) {
   await apply(ctx)
   const Panel = registered.find((entry) => entry.meta.name === 'settings.section').Component
   const root = runtime.mount(runtime.react.createElement(Panel, {}))
-  // The provider selection table opens first; move to the OC log tab for tests
-  // that exercise the log page's own behaviour.
-  clickTab(root, 'OC')
+  // The Providers page opens first on OpenCode Go.
   return { runtime, root, flush, delays }
 }
 
@@ -584,6 +589,26 @@ function clickTab(root, label) {
   target.props.onClick()
 }
 
+/** Pick a provider from the Providers page dropdown (switching tab if needed). */
+async function selectProvider(root, id) {
+  const findSelect = () => collect(root.output, (node) => (
+    node.type === 'select'
+    && node.props
+    && String(node.props.className || '').includes('ogr-providerSelect')
+      ? [node]
+      : []
+  ))[0]
+  let select = findSelect()
+  if (!select) {
+    clickTab(root, '供应商')
+    await settle()
+    select = findSelect()
+  }
+  assert.ok(select, 'the provider dropdown exists')
+  select.props.onChange({ target: { value: id } })
+  await settle()
+}
+
 function collect(node, visit) {
   if (node === null || node === undefined) return []
   if (Array.isArray(node)) return node.flatMap((child) => collect(child, visit))
@@ -598,6 +623,29 @@ function includesText(node, text) {
 }
 
 function printed(runtime) { return runtime.text(runtime.output).join(' ') }
+
+test('pages: exactly three tabs and the provider dropdown lists all six providers', async () => {
+  const counts = {}
+  const { runtime, root } = await loadPanel(counts)
+  await settle()
+  runtime.assertClean('the Providers page')
+  const tabs = collect(root.output, (node) => (
+    node.type === 'button' && node.props && node.props.role === 'tab' ? [node] : []
+  ))
+  assert.deepEqual(tabs.map((tab) => runtime.text(tab).join('')), ['供应商', '刷新', '用量'])
+  const select = collect(root.output, (node) => (
+    node.type === 'select' && node.props && String(node.props.className || '').includes('ogr-providerSelect')
+      ? [node]
+      : []
+  ))[0]
+  assert.ok(select, 'the provider dropdown is rendered on the Providers page')
+  const options = collect(select, (node) => (node.type === 'option' ? [node] : []))
+  assert.deepEqual(options.map((option) => option.props.value), ['oc', 'cc', 'od', 'nv', 'amd', 'sn'])
+  clickTab(root, '刷新')
+  await settle()
+  const refreshText = printed(runtime)
+  assert.doesNotMatch(refreshText, /识别到标识|选取此供应商|最多选取/, 'the old 1-3 selection table is gone')
+})
 
 test('polling: only the mounted tab asks the host, and unmounting stops it', async () => {
   const counts = {}
@@ -616,8 +664,7 @@ test('polling: only the mounted tab asks the host, and unmounting stops it', asy
   // Mounting the probe page starts its own poller. (Its tick also reads the
   // ledger for the rate column, so the ledger count is not the usage page's
   // alone from here on — that is exactly why the sweep above is scoped.)
-  clickTab(root, 'NV')
-  await settle()
+  await selectProvider(root, 'nv')
   runtime.assertClean('the nvidia page')
   const afterMount = counts['remote.nvprobe.status']
   assert.ok(afterMount >= 1, 'the probe page polls once on mount')
@@ -626,8 +673,7 @@ test('polling: only the mounted tab asks the host, and unmounting stops it', asy
 
   // Switching away unmounts it: the cleanup cancels the timer, so stepping
   // the clock produces no further calls — this is the whole guarantee.
-  clickTab(root, 'OC')
-  await settle()
+  await selectProvider(root, 'oc')
   runtime.assertClean('back on the log page')
   const afterUnmount = counts['remote.nvprobe.status']
   flush(); await settle()
@@ -644,8 +690,7 @@ test('polling: only the mounted tab asks the host, and unmounting stops it', asy
   flush(); await settle()
   const afterTick = counts['remote.ogrefresh.ledger']
   assert.ok(afterTick > ledgerMounts, 'the usage page keeps polling')
-  clickTab(root, 'OC')
-  await settle()
+  await selectProvider(root, 'oc')
   const ledgerUnmounted = counts['remote.ogrefresh.ledger']
   flush(); await settle()
   flush(); await settle()
@@ -653,7 +698,7 @@ test('polling: only the mounted tab asks the host, and unmounting stops it', asy
   assert.ok(counts['remote.ogrefresh.ledger'] <= ledgerUnmounted + 2, 'the usage page stops when it unmounts')
 })
 
-test('nvidia page: the header probe button really probes, and refresh leaves the header', async () => {
+test('nvidia page: the header probe button really probes; the Refresh page refreshes all', async () => {
   const counts = {}
   const { runtime, root, flush } = await loadPanel(counts)
   await settle()
@@ -671,25 +716,28 @@ test('nvidia page: the header probe button really probes, and refresh leaves the
 
   // Switching to the NVIDIA page swaps them: the probe takes the slot the
   // refresh pair occupied, and the pair is gone.
-  clickTab(root, 'NV')
-  await settle()
+  await selectProvider(root, 'nv')
   runtime.assertClean('on the nvidia page')
   assert.ok(buttons().some((b) => includesText(b, '一键探活')), 'the header now offers the probe')
   assert.ok(!buttons().some((b) => includesText(b, '立即刷新')), 'refresh is no longer in the header')
   assert.ok(!buttons().some((b) => includesText(b, '取消刷新')), 'nor is cancel')
 
-  // The schedule page starts nothing at all.
+  // The Refresh page carries the all-provider button, not a per-provider one.
   clickTab(root, '刷新')
   await settle()
   runtime.assertClean('on the refresh page')
-  assert.ok(!buttons().some((b) => includesText(b, '立即刷新')), 'the schedule page carries no refresh')
+  assert.ok(buttons().some((b) => includesText(b, '刷新全部')), 'the refresh page offers refresh all')
   assert.ok(!buttons().some((b) => includesText(b, '一键探活')), 'or probe')
+  const refreshAll = buttons().find((b) => includesText(b, '刷新全部'))
+  const allBefore = counts['remote.ogrefresh.refreshAll'] || 0
+  refreshAll.props.onClick()
+  await settle()
+  assert.equal(counts['remote.ogrefresh.refreshAll'], allBefore + 1, 'clicking it asks the host to refresh all')
 
   // And the header button is wired, not decoration: the page publishes its
   // action through a ref, which is exactly the kind of plumbing that fails
   // silently — a click that does nothing looks like a working button.
-  clickTab(root, 'NV')
-  await settle()
+  await selectProvider(root, 'nv')
   const probe = buttons().find((b) => includesText(b, '一键探活'))
   assert.ok(probe, 'the probe button is back in the header')
   assert.equal(probe.props.disabled, false, 'and it is enabled when idle')

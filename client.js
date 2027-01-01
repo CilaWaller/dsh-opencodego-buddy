@@ -1,33 +1,30 @@
 /**
  * Client half of the opencode-go refresh panel.
  *
- * Registers one Settings section (`settings.section`) with a five-tab card
+ * Registers one Settings section (`settings.section`) with a three-tab card
  * under Settings > Catalog refresh:
  *
- *   1. Log          — the rolling refresh log, last result, and the three
- *                     subscription windows underneath it;
- *   2. Command Code — the `commandcode` route's catalog and verdicts, kept by
- *                     the same refresh run and the same auto-refresh schedule;
- *   3. NVIDIA       — one-button probe, with the measured decode rate beside
- *                     the latency of each model;
- *   4. Refresh      — the auto-refresh schedule and a compact session-header
- *                     block;
- *   5. Usage        — local usage of all three routes: route cards, today's
- *                     numbers, a bar chart, and the per-model speed table.
+ *   1. Providers — one provider at a time, chosen with a dropdown; shows its
+ *                  catalog and verdicts, its own refresh log (plus the
+ *                  subscription balance for the two plan routes) and its own
+ *                  refresh/save actions;
+ *   2. Refresh   — the all-provider refresh button, the auto-refresh schedule
+ *                  and a compact session-header block;
+ *   3. Usage     — local usage of every provider: route cards, today's
+ *                  numbers, a bar chart, and the per-model speed table.
  *
- * The Refresh page opens with a provider selection table: detected providers
- * are labelled by short id (oc / cc / nv / amd / sn), classified as plan or
- * free, and 1-3 of them may be picked. Only picked providers appear as tabs
- * and in the usage page; the selection is persisted by the host.
+ * Every provider is active at once. The Providers page's dropdown only picks
+ * which provider is currently shown; the Refresh page and the auto-refresh
+ * schedule cover every configured provider, with no 1-3 cap.
  *
  * All work lives in the host services `ctx.get('remote.ogrefresh')` and
  * `ctx.get('remote.nvprobe')`; this module only renders and drives them. The
  * Command Code page deliberately has no Remote namespace of its own: its
  * snapshot rides `ogrefresh.status()` because it shares that page's status
- * poll and schedule. The card header carries one primary action per tab —
- * refresh/cancel on the two model pages, the probe on the NVIDIA page, nothing
- * on the others — because an action belongs to the route it acts on and a
- * schedule starts nothing. Polling is 300ms while a refresh runs and 3s when
+ * poll and schedule. The card header carries the active page's action: the
+ * provider page refreshes/probes and saves the provider shown, the Refresh
+ * page refreshes every configured provider, and the Usage page starts
+ * nothing. Polling is 300ms while a refresh runs and 3s when
  * idle (6s once the window is hidden — hidden only slows the panel-level status poll),
  * and a tab that is not on screen polls nothing, because only the active tab is
  * mounted: the card keeps its request rate proportional to what the reader can
@@ -46,15 +43,15 @@ window.__ModuleLoader__.load({
     const NS = 'ogrefresh'
     const NV_NS = 'nvprobe'
     const PROVIDER_NS = { nv: 'nvprobe', amd: 'amdprobe', sn: 'snprobe' }
-    const DEFAULT_SELECTION = ['oc', 'cc', 'nv']
     const PROVIDER_META = [
-      { id: 'cc', label: 'CC', name: 'Command Code', kind: 'plan' },
       { id: 'oc', label: 'OC', name: 'OpenCode Go', kind: 'plan' },
+      { id: 'cc', label: 'CC', name: 'Command Code', kind: 'plan' },
       { id: 'od', label: 'OD', name: 'OpenDesign', kind: 'plan', base: 'https://amr-link.open-design.ai/v1' },
       { id: 'nv', label: 'NV', name: 'NVIDIA', kind: 'free', base: 'https://integrate.api.nvidia.com/v1' },
       { id: 'amd', label: 'AMD', name: 'AMD Developer', kind: 'free', base: 'https://developer.amd.com.cn/radeon/api/v1' },
       { id: 'sn', label: 'SN', name: 'SenseNova', kind: 'free', base: 'https://token.sensenova.cn/v1' },
     ]
+    const PROVIDER_IDS = PROVIDER_META.map((p) => p.id)
     /** Route names the host ledger keys its rows by (see index.js). */
     const ROUTE_OG = 'opencode-go'
     const CC_ROUTE = 'commandcode'
@@ -85,21 +82,15 @@ window.__ModuleLoader__.load({
       locale: 'zh-CN',
       title: '模型目录刷新',
       tabsLabel: '页面切换',
+      tabProviders: '供应商',
       tabRefresh: '刷新',
-      providerColVendor: '供应商',
-      providerColDetected: '识别到标识',
-      providerColKind: '类别',
-      providerColPick: '选取',
+      providerSelectLabel: '当前显示的供应商',
       providerKindPlan: '套餐',
       providerKindFree: '免费',
       providerNotDetected: '未检测到',
-      providerHint: '按 baseURL 识别；最多选取 1–3 个供应商，被选取的才会显示在设置栏中。',
-      providerPick: '选取此供应商',
-      providerUnpick: '取消选取',
-      providerMin: '至少保留 1 个供应商。',
-      providerMax: '最多选取 3 个供应商，请先取消一个。',
-      providerRestartHint: '请完全重启 DSH 后重试以生效。',
-      tabLog: 'OC',
+      providerHint: '切换要查看和管理的供应商；所有供应商会同时参与自动刷新。',
+      refreshAll: '刷新全部',
+      refreshAllHint: '按顺序刷新所有已配置供应商（含免费类）',
       tabLogSection: '刷新日志',
       statusReady: '目录已就绪',
       statusIdle: '待命',
@@ -189,8 +180,7 @@ window.__ModuleLoader__.load({
         { v: 6, label: '六', full: '星期六' },
         { v: 7, label: '日', full: '星期日' },
       ],
-      // ── NVIDIA tab ──────────────────────────────────────────────────────
-      tabNvidia: 'NV',
+      // ── NVIDIA page ─────────────────────────────────────────────────────
       nvColModel: '模型',
       nvColState: '状态',
       nvColMs: '延迟',
@@ -207,10 +197,7 @@ window.__ModuleLoader__.load({
       nvEmpty: '还没有探活结果',
       nvColSpeed: '测速',
       nvSpeedTip: '来自真实会话的历史解码速度（tok/s）；— 表示暂无样本。',
-      // ── Command Code tab ────────────────────────────────────────────────
-      tabCommandcode: 'CC',
-      // ── OpenDesign tab ──────────────────────────────────────────────────
-      tabOpendesign: 'OD',
+      // ── Command Code / OpenDesign state labels ──────────────────────────
       odInCatalog: '在目录',
       odNotInCatalog: '未写入',
       odEmpty: '还没有 OpenDesign 模型数据，点右上角「刷新」拉取并探活。',
@@ -243,7 +230,7 @@ window.__ModuleLoader__.load({
       summaryCredits: '消耗 credits',
       selectAll: '全选',
       selectNone: '全不选',
-      shareRefreshHint: '各页按钮只刷新自己的供应商；自动刷新计划覆盖所有已选取的供应商（含免费类）。',
+      shareRefreshHint: '「刷新」页的按钮会按顺序刷新所有已配置供应商；各供应商页的按钮只刷新当前供应商。自动刷新计划覆盖所有已配置供应商（含免费类）。',
       // ── usage page ──────────────────────────────────────────────────────
       tabUsage: '用量',
       usageRange: (today, all) => `今日 ${today} 次 · 累计 ${all} 次`,
@@ -257,7 +244,7 @@ window.__ModuleLoader__.load({
       usageNone: '—',
       usageEmpty: '暂无记录：用任一路由发一条消息即开始统计。',
       usageUnavailable: '用量暂不可用：宿主未应答账本接口；请完全退出并重启 DSH。',
-      usageScope: '只统计本机已选取供应商的真实对话；探活不计入，也非订阅余额（余额在「OpenCode Go」页）。',
+      usageScope: '统计本机所有供应商的真实对话；探活不计入，也非订阅余额（余额在供应商页的 OpenCode Go / Command Code）。',
       // ── usage chart ─────────────────────────────────────────────────────
       usageChartTitle: '用量',
       usageChartHour: '时',
@@ -290,21 +277,15 @@ window.__ModuleLoader__.load({
       locale: 'en-US',
       title: 'Catalog refresh',
       tabsLabel: 'Sections',
+      tabProviders: 'Providers',
       tabRefresh: 'Refresh',
-      providerColVendor: 'Provider',
-      providerColDetected: 'Detected id',
-      providerColKind: 'Class',
-      providerColPick: 'Pick',
+      providerSelectLabel: 'Provider shown',
       providerKindPlan: 'Plan',
       providerKindFree: 'Free',
       providerNotDetected: 'not detected',
-      providerHint: 'Detected by baseURL; pick 1–3 providers. Only picked providers appear in Settings.',
-      providerPick: 'Pick this provider',
-      providerUnpick: 'Unpick',
-      providerMin: 'Keep at least 1 provider.',
-      providerMax: 'Pick at most 3 providers; unpick one first.',
-      providerRestartHint: 'Restart DSH fully to apply.',
-      tabLog: 'OC',
+      providerHint: 'Switch the provider shown here to view and manage it; all providers take part in auto refresh.',
+      refreshAll: 'Refresh all',
+      refreshAllHint: 'Refresh every configured provider in sequence (including free tiers)',
       tabLogSection: 'Refresh log',
       statusReady: 'Catalog ready',
       statusIdle: 'Idle',
@@ -394,8 +375,7 @@ window.__ModuleLoader__.load({
         { v: 6, label: 'S', full: 'Saturday' },
         { v: 7, label: 'S', full: 'Sunday' },
       ],
-      // ── NVIDIA tab ──────────────────────────────────────────────────────
-      tabNvidia: 'NV',
+      // ── NVIDIA page ─────────────────────────────────────────────────────
       nvColModel: 'Model',
       nvColState: 'State',
       nvColMs: 'Latency',
@@ -412,10 +392,7 @@ window.__ModuleLoader__.load({
       nvEmpty: 'No probe results yet',
       nvColSpeed: 'Speed',
       nvSpeedTip: 'Historical decode rate (tok/s) from real conversations; — means no sample yet.',
-      // ── Command Code tab ────────────────────────────────────────────────
-      tabCommandcode: 'CC',
-      // ── OpenDesign tab ──────────────────────────────────────────────────
-      tabOpendesign: 'OD',
+      // ── Command Code / OpenDesign state labels ──────────────────────────
       odInCatalog: 'In catalog',
       odNotInCatalog: 'not in catalog',
       odEmpty: 'No OpenDesign model data yet. Click “Refresh” to fetch and probe.',
@@ -448,7 +425,7 @@ window.__ModuleLoader__.load({
       summaryCredits: 'Credits spent',
       selectAll: 'Select all',
       selectNone: 'Deselect all',
-      shareRefreshHint: 'Each page’s button refreshes its own provider only; the auto-refresh schedule covers every picked provider (including free tiers).',
+      shareRefreshHint: 'The Refresh page button refreshes every configured provider in sequence; each provider page button refreshes only its own provider. The auto-refresh schedule covers every configured provider (including free tiers).',
       // ── usage page ──────────────────────────────────────────────────────
       tabUsage: 'Usage',
       usageRange: (today, all) => `${today} today · ${all} all time`,
@@ -462,7 +439,7 @@ window.__ModuleLoader__.load({
       usageNone: '—',
       usageEmpty: 'Nothing yet: send one message through any route to start counting.',
       usageUnavailable: 'Usage is unavailable: the host did not answer the ledger interface — fully quit and restart DSH.',
-      usageScope: 'Counts real conversation through the picked providers on this machine; probes are excluded and this is not the subscription balance (the windows live on the OpenCode Go page).',
+      usageScope: 'Counts real conversation through every provider on this machine; probes are excluded and this is not the subscription balance (the balances live on the OpenCode Go / Command Code provider pages).',
       // ── usage chart ─────────────────────────────────────────────────────
       usageChartTitle: 'Usage',
       usageChartHour: 'Hour',
@@ -541,8 +518,8 @@ window.__ModuleLoader__.load({
       package: 'opencodego-buddy',
       descriptors: [
         desc('refresh', ['force']),
+        desc('refreshAll', ['force']),
         desc('providers'),
-        desc('setSelection', ['ids']),
         desc('abort'),
         desc('ccRun', ['force']),
         desc('ccAbort'),
@@ -607,8 +584,6 @@ window.__ModuleLoader__.load({
 
     // Set by apply(); the whole module shares this closure, so no window global.
     let hostCtx = null
-    /** Current provider selection, mirrored from the host for route-independent pages. */
-    let activeSelection = [...DEFAULT_SELECTION]
 
     /** Short display name: last path segment, separators read as spaces
      *  (`zai-org/glm-5.3` → `glm 5.3`); the full id stays in the tooltip. */
@@ -846,20 +821,9 @@ window.__ModuleLoader__.load({
 .ogr-btn-primary{background:var(--dsw-alias-brand-primary,var(--og-accent));color:var(--dsw-alias-label-on-color,var(--dsw-alias-bg-canvas));border-color:transparent}
 .ogr-btn-primary:hover:not(:disabled){filter:brightness(1.06)}
 .ogr-btn:focus-visible,.ogr-tab:focus-visible,.ogr-switch:focus-visible,.ogr-day:focus-visible{outline:2px solid var(--og-accent);outline-offset:2px}
-.ogr-providers{margin:8px 0 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);overflow:hidden}
-.ogr-providerHead,.ogr-providerRow{display:grid;grid-template-columns:1.4fr 1.5fr .8fr 64px;align-items:center;gap:8px;padding:6px 12px;font-size:12px;line-height:18px}
-.ogr-providerHead{color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-3);font-weight:500}
-.ogr-providerRow{border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
-.ogr-providerRow[data-picked='1']{background:var(--dsw-alias-interactive-bg-hover)}
-.ogr-providerName{color:var(--dsw-alias-label-primary);font-weight:500}
-.ogr-providerId{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ogr-providerKind{text-align:center;border-radius:999px;padding:1px 8px;font-size:11px}
-.ogr-providerKind[data-kind='plan']{background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-secondary)}
-.ogr-providerKind[data-kind='free']{background:var(--dsw-alias-bg-layer-3);color:var(--og-good)}
-.ogr-providerPick{appearance:none;cursor:pointer;width:26px;height:26px;justify-self:center;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-on-color);font-size:14px;line-height:1}
-.ogr-providerPick[data-on='1']{background:var(--og-accent);border-color:transparent}
-.ogr-providerHint,.ogr-providerError{padding:6px 12px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);border-top:1px solid var(--dsw-alias-border-l2)}
-.ogr-providerError{color:var(--og-bad)}
+.ogr-providerPicker{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin:4px 0 12px}
+.ogr-providerPicker .ogr-providerSelect{width:auto;min-width:280px;max-width:100%;margin-left:0;flex:0 1 auto}
+.ogr-providerSelectHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;flex:1 1 220px}
 .ogr-icon{width:15px;height:15px;flex:none;display:block}
 .ogr-body{border-top:.5px solid var(--dsw-alias-border-l2);margin:0 16px;padding:4px 0 16px}
 .ogr-tabs{margin-top:12px;display:flex;gap:4px;padding:3px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2)}
@@ -1439,7 +1403,7 @@ function QuotaCards() {
 
     function NvTab({ provider = 'nv', actRef, onBusy }) {
       const api = () => freeApi(provider)
-      const meta = PROVIDER_META.find((p) => p.id === provider) || PROVIDER_META[2]
+      const meta = PROVIDER_META.find((p) => p.id === provider) || PROVIDER_META.find((p) => p.kind === 'free')
       const routeKeys = new Set([
         meta.id === 'nv' ? 'nvidia' : meta.id === 'sn' ? 'sensenova' : meta.id,
         ...detectedProviders.filter((d) => d.id === provider).map((d) => d.key),
@@ -1705,17 +1669,17 @@ function QuotaCards() {
       const showTip = (event, node) => setTip({ x: event.clientX, y: event.clientY, node })
       const hideTip = () => setTip(null)
 
-      // Only picked providers count here; the host ledger may still hold rows
-      // for providers the reader unpicked (or renamed routes under custom keys).
+      // Every provider counts here; the host ledger may key routes under
+      // custom names, so map provider ids to detected keys first.
       const keyFor = (id) => {
         const hit = detectedProviders.find((d) => d.id === id)
         return hit ? hit.key : ({
           oc: ROUTE_OG, cc: CC_ROUTE, od: OD_ROUTE, nv: NV_ROUTE, amd: 'amd', sn: 'sensenova',
         })[id] || id
       }
-      const pickedKeys = new Set(activeSelection.map(keyFor))
+      const activeKeys = new Set(PROVIDER_IDS.map(keyFor))
       const providers = (Array.isArray(data.providers) ? data.providers : [])
-        .filter((p) => pickedKeys.has(p.id))
+        .filter((p) => activeKeys.has(p.id))
       const selectedGrand = providers.reduce((acc, p) => ({
         input: acc.input + (Number(p.input) || 0),
         output: acc.output + (Number(p.output) || 0),
@@ -1737,9 +1701,7 @@ function QuotaCards() {
       // Route cards first: "which of my routes is doing the work" is the
       // question this page exists to answer, so it is answered before the
       // numbers that need a second look.
-      const usageRoutes = [
-        ...activeSelection.map((id) => keyFor(id)),
-      ]
+      const usageRoutes = PROVIDER_IDS.map((id) => keyFor(id))
       const routeCards = usageRoutes.map((id) => {
         const row = byProvider(id)
         const tokens = row ? row.input + row.output : 0
@@ -1780,14 +1742,14 @@ function QuotaCards() {
         grand,
         providers,
         models: (Array.isArray(data.models) ? data.models : [])
-          .filter((m) => pickedKeys.has(m.provider)),
+          .filter((m) => activeKeys.has(m.provider)),
         days: (Array.isArray(data.days) ? data.days : []).map((d) => ({
           ...d,
-          providers: Object.fromEntries(Object.entries(d.providers || {}).filter(([k]) => pickedKeys.has(k))),
+          providers: Object.fromEntries(Object.entries(d.providers || {}).filter(([k]) => activeKeys.has(k))),
         })),
         hours: (Array.isArray(data.hours) ? data.hours : []).map((h) => ({
           ...h,
-          providers: Object.fromEntries(Object.entries(h.providers || {}).filter(([k]) => pickedKeys.has(k))),
+          providers: Object.fromEntries(Object.entries(h.providers || {}).filter(([k]) => activeKeys.has(k))),
         })),
       }
       const bars = usageBars(filteredData, range)
@@ -2116,34 +2078,14 @@ function QuotaCards() {
       const [pollKick, setPollKick] = useState(0)
       const [intervalEditing, setIntervalEditing] = useState(false)
       const [intervalDraft, setIntervalDraft] = useState(String(DEFAULT_SCHEDULE.intervalMin))
-      /** Detected providers and the reader's 1-3 selection. */
+      /** Detected providers (used to label the Providers page's dropdown). */
       const [providersInfo, setProvidersInfo] = useState({
         detected: PROVIDER_META.map((p) => ({ ...p, configured: false, key: null, baseURL: p.base, apiKeyEnv: '', modelCount: 0 })),
-        selection: [...DEFAULT_SELECTION], min: 1, max: 3,
       })
-      const [tab, setTab] = useState('refresh')
-      const [selectionError, setSelectionError] = useState('')
-      const [selectionBusy, setSelectionBusy] = useState(false)
-      const selectionBusyRef = useRef(false)
-      const selectionSeqRef = useRef(0)
-      const selection = (providersInfo.selection || []).filter((id) => PROVIDER_META.some((p) => p.id === id))
-      activeSelection = selection
+      const [tab, setTab] = useState('providers')
+      /** Which provider the Providers page is showing; the dropdown sets this. */
+      const [providerView, setProviderView] = useState('oc')
       detectedProviders = Array.isArray(providersInfo.detected) ? providersInfo.detected : []
-      // The NVIDIA page publishes its probe here so the button can live in the
-      // card header (the slot the log page's refresh button occupies). The
-      // report object crosses through a ref — its identity changes every
-      // render — while the fields copied into state change rarely, so the
-      // header re-renders only when a number the reader can see has moved.
-      const nvAct = useRef(null)
-      const [nvBusy, setNvBusy] = useState(false)
-      const [nvProgress, setNvProgress] = useState(null)
-      /** Usable-model count the NVIDIA page reports; rides the tab badge. */
-      const [nvOkCount, setNvOkCount] = useState(0)
-      /** Route or poll error the NVIDIA page reports; shows on the header line. */
-      const [nvErr, setNvErr] = useState('')
-      /** Usable ids and exclusions the NVIDIA page ships for the save button. */
-      const [nvIds, setNvIds] = useState(null)
-      const [nvExcluded, setNvExcluded] = useState([])
       /** Per-free-provider header reports (nv / amd / sn). */
       const [freeReports, setFreeReports] = useState({})
       const freeActs = useRef({})
@@ -2156,101 +2098,28 @@ function QuotaCards() {
       const [ccSpeeds, setCcSpeeds] = useState({})
       /** Measured decode rate per OpenDesign model id. */
       const [odSpeeds, setOdSpeeds] = useState({})
-      /** Fold the NVIDIA page's report into the header's render state. */
-      const onNvReport = (report) => {
-        if (!report || typeof report !== 'object') return
-        setFreeReports((prev) => ({ ...prev, nv: report }))
-        setNvBusy(report.busy === true)
-        setNvProgress(report.busy && report.total > 0 ? { done: report.done, total: report.total } : null)
-        setNvOkCount(Number(report.ok) || 0)
-        setNvErr(report.err || '')
-        if (Array.isArray(report.ids)) setNvIds(report.ids)
-        if (Array.isArray(report.excluded)) setNvExcluded(report.excluded)
-      }
-
       const onFreeReport = (id, report) => {
         if (!report || typeof report !== 'object') return
         setFreeReports((prev) => ({ ...prev, [id]: report }))
       }
 
-      /** Reconcile the active tab whenever the selection changes. */
-      const fixTabForSelection = (current, picked) => {
-        if (current === 'refresh' || current === 'usage') return current
-        if (current === 'log' && picked.includes('oc')) return current
-        if (current === 'commandcode' && picked.includes('cc')) return current
-        if (current === 'opendesign' && picked.includes('od')) return current
-        if (['nv', 'amd', 'sn'].includes(current) && picked.includes(current)) return current
-        return picked.includes('oc') ? 'log'
-          : picked.includes('cc') ? 'commandcode' : 'refresh'
-      }
-
-      /** Load detected providers + persisted selection from the host. */
+      /** Load detected providers from the host (for dropdown labels/routes). */
       useEffect(() => {
         let stopped = false
         const load = async () => {
-          if (selectionBusyRef.current) return
-          const seq = ++selectionSeqRef.current
           try {
             const api = apiOf()
             if (typeof api.providers !== 'function') return
             const info = unwrap(await api.providers(), 'providers')
-            if (!stopped && seq === selectionSeqRef.current && info && Array.isArray(info.detected)
-              && !selectionBusyRef.current) {
+            if (!stopped && info && Array.isArray(info.detected)) {
               setProvidersInfo(info)
-              setSelectionError('')
               detectedProviders = info.detected
-              if (Array.isArray(info.selection)) setTab((current) => fixTabForSelection(current, info.selection))
             }
           } catch { /* host may be older; keep defaults */ }
         }
         void load()
         return () => { stopped = true }
       }, [])
-
-      /** Toggle one provider in the 1-3 selection; a full table shows a hint. */
-      const toggleProvider = (id) => {
-        if (selectionBusyRef.current) return
-        if (selection.includes(id)) {
-          if (selection.length <= 1) {
-            setSelectionError(T.providerMin)
-            return
-          }
-        } else if (selection.length >= 3) {
-          setSelectionError(T.providerMax)
-          return
-        }
-        setSelectionError('')
-        setSelectionBusy(true)
-        selectionBusyRef.current = true
-        const seq = ++selectionSeqRef.current
-        const next = selection.includes(id)
-          ? selection.filter((x) => x !== id)
-          : [...selection, id]
-        void (async () => {
-          try {
-            const api = apiOf()
-            const info = unwrap(await api.setSelection(next), 'setSelection')
-            if (info && Array.isArray(info.detected) && seq === selectionSeqRef.current) {
-              setProvidersInfo(info)
-      if (Array.isArray(info.selection)) {
-        setTab((current) => fixTabForSelection(current, info.selection))
-        detectedProviders = Array.isArray(info.detected) ? info.detected : detectedProviders
-        for (const gone of ['nv', 'amd', 'sn']) {
-                  if (!info.selection.includes(gone)) {
-                    delete freeActs.current[gone]
-                    setFreeReports((prev) => { const copy = { ...prev }; delete copy[gone]; return copy })
-                  }
-                }
-              }
-            }
-          } catch (e) {
-            setSelectionError(`${e.message || String(e)} · ${T.providerRestartHint}`)
-          } finally {
-            selectionBusyRef.current = false
-            setSelectionBusy(false)
-          }
-        })()
-      }
 
       const logRef = useRef(null)
       const stickToBottomRef = useRef(true)
@@ -2319,7 +2188,6 @@ function QuotaCards() {
                       re: snapshot.opendesign.routeError,
                     }
                   : null,
-                sel: snapshot.selection,
                 excluded: snapshot.excluded,
                 counts: snapshot.counts,
                 models: Array.isArray(snapshot.models) ? snapshot.models.map((m) => m.id) : null,
@@ -2465,6 +2333,21 @@ function QuotaCards() {
         }
       }
 
+      /** The Refresh page's own action: every configured provider in sequence. */
+      const doRefreshAll = async () => {
+        if (status.running) return
+        setError('')
+        try {
+          const started = unwrap(await api().refreshAll(true), 'refreshAll')
+          if (started && started.started) {
+            runningRef.current = true
+            setStatus((prev) => ({ ...prev, running: true }))
+          }
+        } catch (e) {
+          setError(e.message)
+        }
+      }
+
       /** The CC page's own refresh — it owns its route alone. */
       const doCcRefresh = async () => {
         setError('')
@@ -2592,72 +2475,16 @@ function QuotaCards() {
         : result ? (result.ok === false ? T.statusFailed : T.statusReady) : T.statusIdle
       const session = status.session
 
-      // CodeArts-style segmented tabs; one card, one active panel at a time. The
-      // order is the order of use: what just happened, the other subscription
-      // route kept by the same refresh, what is alive, how it is kept alive,
-      // what it all cost. A badge carries each page's one-line answer onto the
-      // tab itself, so switching is not the only way to know.
-      // Each model page's usable count rides its tab: OG from this same
-      // status poll, CC from the commandcode section of it, NV from the
-      // page's own report (its data never crosses ogrefresh.status()).
-      const ogOkBadge = status.counts ? Number(status.counts.ok) || 0 : 0
-      const ccOkBadge = status.commandcode && status.commandcode.counts
-        ? Number(status.commandcode.counts.ok) || 0
-        : 0
-      const odOkBadge = status.opendesign && status.opendesign.counts
-        ? Number(status.opendesign.counts.ok) || 0
-        : 0
-      const freeBadge = (id) => {
-        const r = freeReports[id]
-        return r && Number.isFinite(r.ok) ? (Number(r.ok) || 0) || null : null
-      }
+      // Three pages only: Providers (one provider chosen by the dropdown),
+      // Refresh (all configured providers) and Usage. Every provider is active
+      // at once; there is no per-provider tab list and no 1-3 selection.
       const tabItems = [
-        selection.includes('oc') ? { id: 'log', label: T.tabLog, badge: ogOkBadge || null } : null,
-        selection.includes('cc') ? { id: 'commandcode', label: T.tabCommandcode, badge: ccOkBadge || null } : null,
-        selection.includes('od') ? { id: 'opendesign', label: T.tabOpendesign, badge: odOkBadge || null } : null,
-        ...['nv', 'amd', 'sn'].filter((id) => selection.includes(id)).map((id) => ({
-          id, label: id === 'nv' ? T.tabNvidia : PROVIDER_META.find((p) => p.id === id).label,
-          badge: freeBadge(id),
-        })),
+        { id: 'providers', label: T.tabProviders },
         { id: 'refresh', label: T.tabRefresh },
         { id: 'usage', label: T.tabUsage },
       ].filter(Boolean)
 
-      /** Provider-selection table at the very top of the Refresh page. */
-      const providerTable = h('div', { className: 'ogr-providers' },
-        h('div', { className: 'ogr-providerHead' },
-          h('span', null, T.providerColVendor),
-          h('span', null, T.providerColDetected),
-          h('span', null, T.providerColKind),
-          h('span', null, T.providerColPick),
-        ),
-        PROVIDER_META.map((p) => {
-          const row = providersInfo.detected.find((d) => d.id === p.id) || p
-          const picked = selection.includes(p.id)
-          const kindLabel = p.kind === 'plan' ? T.providerKindPlan : T.providerKindFree
-          return h('div', {
-            key: p.id, className: 'ogr-providerRow', 'data-picked': picked ? '1' : '0',
-          },
-            h('span', { className: 'ogr-providerName', title: row.name || p.name }, p.name),
-            h('span', { className: 'ogr-providerId ogr-mono', title: row.baseURL || p.base },
-              row.configured ? `${p.label} · ${row.key || p.id}` : T.providerNotDetected),
-            h('span', { className: 'ogr-providerKind', 'data-kind': p.kind }, kindLabel),
-            h('button', {
-              className: 'ogr-providerPick', 'data-on': picked ? '1' : '0',
-            'aria-pressed': picked, disabled: selectionBusy,
-            'aria-label': `${picked ? T.providerUnpick : T.providerPick}: ${p.name}`,
-              title: picked ? T.providerUnpick : T.providerPick,
-              onClick: () => toggleProvider(p.id),
-            }, picked ? '✓' : ''),
-          )
-        }),
-        selectionError
-          ? h('div', { className: 'ogr-providerError' }, selectionError)
-          : h('div', { className: 'ogr-providerHint' }, T.providerHint),
-      )
-
       const refreshPage = h('div', null,
-        providerTable,
         h('div', { className: 'ogr-notice', 'data-tone': error ? 'error' : undefined },
           status.running && progress
               ? (progress.phase === 'probing' ? T.probed(progress.done, progress.total) : T.writing)
@@ -3067,6 +2894,59 @@ function QuotaCards() {
         h('p', { className: 'ogr-hint', style: { marginTop: '8px' } }, T.odPlanNote),
       )
 
+      // ── Providers page ──────────────────────────────────────────────────
+      // Every provider is active at once; the dropdown only changes which
+      // provider this page shows. The page hosts each provider's existing
+      // model table / log / balance without a tab per provider.
+      const onProviders = tab === 'providers'
+      const onRefresh = tab === 'refresh'
+      const onUsage = tab === 'usage'
+      const onFree = onProviders && ['nv', 'amd', 'sn'].includes(providerView)
+      const freeReport = onFree ? (freeReports[providerView] || {}) : {}
+      const freeBusy = freeReport.busy === true
+      const freeProgress = freeBusy && freeReport.total > 0
+        ? { done: freeReport.done, total: freeReport.total }
+        : null
+
+      const providerPicker = h('div', { className: 'ogr-providerPicker' },
+        h('span', { className: 'ogr-label' }, T.providerSelectLabel),
+        h('select', {
+          className: 'ogr-input ogr-providerSelect',
+          'aria-label': T.providerSelectLabel,
+          value: providerView,
+          onChange: (e) => setProviderView(e.target.value),
+        }, PROVIDER_META.map((p) => {
+          const row = providersInfo.detected.find((d) => d.id === p.id)
+          const kindLabel = p.kind === 'plan' ? T.providerKindPlan : T.providerKindFree
+          const state = row && row.configured ? '' : ` · ${T.providerNotDetected}`
+          return h('option', {
+            key: p.id, value: p.id, title: row && row.baseURL ? row.baseURL : p.base,
+          }, `${p.name} (${p.id}) · ${kindLabel}${state}`)
+        })),
+        h('span', { className: 'ogr-providerSelectHint' }, T.providerHint),
+      )
+
+      const providersPage = h('div', null,
+        providerPicker,
+        providerView === 'oc'
+          ? h('div', null, logPage, h(QuotaCards))
+          : providerView === 'cc'
+            ? ccPage
+            : providerView === 'od'
+              ? odPage
+              : onFree
+                ? h(NvTab, {
+                    key: providerView,
+                    provider: providerView,
+                    actRef: {
+                      get current() { return freeActs.current[providerView] },
+                      set current(v) { freeActs.current[providerView] = v },
+                    },
+                    onBusy: (report) => onFreeReport(providerView, report),
+                  })
+                : null,
+      )
+
       // Compact form of the old session page: status, hits and the header on
       // the wire, three lines instead of six. It is context for the schedule
       // above it, not a page of its own.
@@ -3096,21 +2976,6 @@ function QuotaCards() {
             : T.headerPending),
       )
 
-      // The header operations belong to the tab they act on. The schedule page
-      // starts nothing — its rule fires on its own — so it carries no buttons;
-      // the NVIDIA page starts a probe instead of a refresh; and on the usage
-      // page there is nothing to start at all. Each route's button owns only
-      // its route: the log page refreshes opencode-go, the CC page Command
-      // Code, and the auto-refresh schedule covers both together.
-      const onCommandcode = tab === 'commandcode'
-      const onOpendesign = tab === 'opendesign'
-      const onFree = ['nv', 'amd', 'sn'].includes(tab)
-      const freeReport = onFree ? (freeReports[tab] || {}) : {}
-      const freeBusy = freeReport.busy === true
-      const freeProgress = freeBusy && freeReport.total > 0 ? { done: freeReport.done, total: freeReport.total } : null
-      const onUsage = tab === 'usage'
-      const showActions = tab === 'log' || onCommandcode || onOpendesign
-
       // While the status poll is blind, the header's job is the outage and
       // the way out of it — not an action that cannot reach the host and would
       // only fail a second time.
@@ -3130,7 +2995,7 @@ function QuotaCards() {
               className: 'ogr-btn ogr-btn-primary',
               disabled: freeBusy,
               title: T.nvProbeHint,
-              onClick: () => { const act = freeActs.current[tab]; if (act && !act.busy) void act.run() },
+              onClick: () => { const act = freeActs.current[providerView]; if (act && !act.busy) void act.run() },
             }, h(Icon, { name: 'pulse', size: 14 }),
               freeBusy && freeProgress
                 ? T.progressOf(freeProgress.done, freeProgress.total)
@@ -3138,17 +3003,17 @@ function QuotaCards() {
             h('button', {
               className: 'ogr-btn', title: T.saveHint,
               disabled: freeBusy || !Array.isArray(freeReport.ids) || freeReport.ids.length === 0,
-              onClick: () => void doApply(tab, Array.isArray(freeReport.ids) ? freeReport.ids : [],
+              onClick: () => void doApply(providerView, Array.isArray(freeReport.ids) ? freeReport.ids : [],
                 Array.isArray(freeReport.excluded) ? freeReport.excluded : []),
             }, T.save))
-        : showActions
-            ? h('div', { className: 'ogr-headActions' },
-              onOpendesign
-                ? h('button', {
-                  className: 'ogr-btn ogr-btn-primary', disabled: odRunning,
-                  title: T.refreshHint, onClick: doOdRefresh,
-                }, h(Icon, { name: 'refresh', size: 14 }), odRunning ? T.refreshing : T.refreshNow)
-                : onCommandcode
+        : onProviders
+          ? h('div', { className: 'ogr-headActions' },
+            providerView === 'od'
+              ? h('button', {
+                className: 'ogr-btn ogr-btn-primary', disabled: odRunning,
+                title: T.refreshHint, onClick: doOdRefresh,
+              }, h(Icon, { name: 'refresh', size: 14 }), odRunning ? T.refreshing : T.refreshNow)
+              : providerView === 'cc'
                 ? h('button', {
                   className: 'ogr-btn ogr-btn-primary', disabled: ccRunning,
                   title: T.refreshHint, onClick: doCcRefresh,
@@ -3157,18 +3022,32 @@ function QuotaCards() {
                   className: 'ogr-btn ogr-btn-primary', disabled: status.running,
                   title: T.refreshHint, onClick: doRefresh,
                 }, h(Icon, { name: 'refresh', size: 14 }), status.running ? T.refreshing : T.refreshNow),
-              // Save sits beside the refresh button: write the checked ids
-              // back; unchecked usable ids leave the catalog (kept out by the
-              // host's exclusion list).
-              h('button', {
-                className: 'ogr-btn', title: T.saveHint,
-                disabled: onOpendesign ? odRunning : onCommandcode ? ccRunning : status.running,
-                onClick: () => void (onOpendesign
-                  ? doApply('od', odModels, odExcluded)
-                  : onCommandcode
+            // Save sits beside the refresh button: write the checked ids
+            // back; unchecked usable ids leave the catalog (kept out by the
+            // host's exclusion list).
+            h('button', {
+              className: 'ogr-btn', title: T.saveHint,
+              disabled: providerView === 'od'
+                ? odRunning
+                : providerView === 'cc'
+                  ? ccRunning
+                  : status.running,
+              onClick: () => void (providerView === 'od'
+                ? doApply('od', odModels, odExcluded)
+                : providerView === 'cc'
                   ? doApply('cc', ccModels, ccExcluded)
                   : doApply('og', ogModels, ogExcluded)),
-              }, T.save),
+            }, T.save),
+          )
+          : onRefresh
+            ? h('div', { className: 'ogr-headActions' },
+              h('button', {
+                className: 'ogr-btn ogr-btn-primary',
+                disabled: status.running,
+                title: T.refreshAllHint,
+                onClick: doRefreshAll,
+              }, h(Icon, { name: 'refresh', size: 14 }),
+              status.running ? T.refreshing : T.refreshAll),
             )
             : null
 
@@ -3176,20 +3055,25 @@ function QuotaCards() {
       // while a refresh or probe runs, nothing while idle. Page bodies do not
       // repeat that status, and the track below the line carries the numbers.
       const sharedBusy = status.running
-      const liveBusy = sharedBusy || (onFree ? freeBusy : nvBusy)
-      const live = sharedBusy ? progress : onFree ? freeProgress : nvBusy ? nvProgress : null
+      const liveBusy = sharedBusy || (onFree && freeBusy)
+      const live = sharedBusy ? progress : onFree ? freeProgress : null
       const liveTotal = live && Number(live.total) > 0 ? Number(live.total) : 0
       const liveDone = live && Number(live.done) > 0 ? Number(live.done) : 0
       const liveKnown = liveBusy && liveTotal > 0
       const livePct = liveKnown ? Math.max(0, Math.min(100, (liveDone / liveTotal) * 100)) : 0
       // Errors outrank everything: a route that cannot be reached is the one
       // thing the reader needs on this line, whichever tab is open.
-      const routeError = onCommandcode
-        ? ccRouteError
-        : onOpendesign
-          ? odRouteError
-        : onFree ? (freeReport.err || null)
-        : onUsage ? null : ogRouteError
+      const routeError = onProviders
+        ? (onFree
+            ? (freeReport.err || null)
+            : providerView === 'cc'
+              ? ccRouteError
+              : providerView === 'od'
+                ? odRouteError
+                : providerView === 'oc'
+                  ? ogRouteError
+                  : null)
+        : null
       const descText = error
         ? error
         : pollError
@@ -3244,22 +3128,8 @@ function QuotaCards() {
                   : null)),
             ),
             h('div', { className: 'ogr-tabPanel', role: 'tabpanel' },
-              // The three balance windows sit under the log they explain, and
-              // the sidebar switch moved to the refresh page with the rest of
-              // the display controls.
-              tab === 'log' ? h('div', null, logPage, h(QuotaCards)) : null,
-              tab === 'commandcode' ? ccPage : null,
-              tab === 'opendesign' ? odPage : null,
-              // Mounted only while visible: a hidden tab must not poll, and the
-              // host has no way to know which tab the user is on.
-              onFree
-                ? h(NvTab, {
-                    key: tab, provider: tab,
-                    actRef: { get current() { return freeActs.current[tab] }, set current(v) { freeActs.current[tab] = v } },
-                    onBusy: (report) => onFreeReport(tab, report),
-                  })
-                : null,
-              tab === 'refresh'
+              onProviders ? providersPage : null,
+              onRefresh
                 ? h('div', null, refreshPage, sessionPage)
                 : null,
               onUsage ? h(UsagePage) : null,

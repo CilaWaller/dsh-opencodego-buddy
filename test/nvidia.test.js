@@ -263,14 +263,13 @@ test('contract: the host mounts the nvidia service beside opencode-go', () => {
   assert.match(source, /NVIDIA 探活面板未挂载/)
 })
 
-test('contract: the NVIDIA tab is only mounted while selected', () => {
+test('contract: the NVIDIA page is only mounted while shown in the provider dropdown', () => {
   const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   // Mounting it unconditionally would keep a hidden tab polling the host. The
   // props carry the probe action up to the card header (see pages.test.js).
   assert.match(client, /onFree\s*\?\s*h\(NvTab, \{/)
-  // The NVIDIA tab badge: the usable-model count rides the tab itself, fed
-  // by the page's own report (its data never crosses ogrefresh.status()).
-  assert.match(client, /'nv', 'amd', 'sn'\]\.filter\(\(id\) => selection\.includes\(id\)\)/)
+  assert.match(client, /const onFree = onProviders && \['nv', 'amd', 'sn'\]\.includes\(providerView\)/)
+  assert.doesNotMatch(client, /selection\.includes/, 'no 1-3 provider selection remains')
 })
 
 test('contract: the NVIDIA page shows latency, the point of the table', () => {

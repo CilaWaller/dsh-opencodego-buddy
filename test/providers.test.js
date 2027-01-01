@@ -1,20 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  DEFAULT_SELECTION,
- MAX_SELECTION,
-  MIN_SELECTION,
+  PROVIDER_IDS,
   PROVIDERS,
   detectProviders,
   identifyProvider,
-  sanitizeSelection,
 } from '../providers.js'
 
 test('providers: six known ids split into plan and free classes', () => {
   assert.deepEqual(PROVIDERS.map((p) => p.id), ['oc', 'cc', 'od', 'nv', 'amd', 'sn'])
   assert.deepEqual(PROVIDERS.filter((p) => p.kind === 'plan').map((p) => p.id), ['oc', 'cc', 'od'])
   assert.deepEqual(PROVIDERS.filter((p) => p.kind === 'free').map((p) => p.id), ['nv', 'amd', 'sn'])
-  assert.deepEqual(DEFAULT_SELECTION, ['oc', 'cc', 'nv'])
+  assert.deepEqual(PROVIDER_IDS, ['oc', 'cc', 'od', 'nv', 'amd', 'sn'])
 })
 
 test('providers: identified by baseURL before key name', () => {
@@ -38,13 +35,7 @@ test('providers: detectProviders reports configured rows and model counts', () =
   assert.equal(found.get('amd').apiKeyEnv, 'MY_AMD_KEY')
 })
 
-test('providers: selection stays within 1..3 valid unique ids', () => {
-  assert.deepEqual(sanitizeSelection(undefined), ['oc', 'cc', 'nv'])
-  assert.deepEqual(sanitizeSelection(['amd', 'sn', 'nv']), ['amd', 'sn', 'nv'])
-  assert.deepEqual(sanitizeSelection(['amd', 'sn', 'nv', 'oc']), ['amd', 'sn', 'nv'])
-  assert.deepEqual(sanitizeSelection(['bogus', 'amd']), ['amd'])
-  // Explicit picks are never dropped just because a route is unconfigured.
-  assert.deepEqual(sanitizeSelection(['cc'], new Map([['amd', {}], ['sn', {}]])), ['cc'])
-  assert.deepEqual(sanitizeSelection(['oc', 'amd', 'sn'], new Map([['amd', {}], ['sn', {}]])), ['oc', 'amd', 'sn'])
-  assert.ok(sanitizeSelection([]).length >= MIN_SELECTION)
+test('providers: every provider is active at once (no 1-3 selection)', async () => {
+  const source = (await import('node:fs')).readFileSync(new URL('../providers.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /MAX_SELECTION|DEFAULT_SELECTION|sanitizeSelection/)
 })

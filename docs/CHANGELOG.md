@@ -1,8 +1,16 @@
 # Changelog
 
+## 1.19.0
+
+- **三页结构**：设置卡片只有 **供应商 / 刷新 / 用量** 三个页签。原 OC / CC / OD / NVIDIA 等按供应商拆出的页签收进「供应商」页。
+- **供应商下拉**：供应商页顶部用下拉框切换当前显示和管理的供应商（六个都可选）；对应模型表、探活日志、余额（OC / CC）与「刷新 / 保存」按钮随下拉切换。
+- **取消 1–3 个供应商选取上限**：移除供应商选取表与 `setSelection`；所有供应商同时生效，用量页统计全部供应商。
+- **刷新全部**：刷新页新增「刷新全部」按钮（新远程方法 `refreshAll`），按顺序刷新所有**已配置**的供应商（含免费类）；自动刷新计划同样覆盖全部已配置供应商。各供应商页的「刷新 / 一键探活」仍只刷自己。
+- 更新宿主 `providers()` 快照（去掉 selection/min/max）、测试与打包清单；新增全供应商刷新端到端测试。
+
 ## 1.18.0
 
-- **新增 OpenDesign Router 供应商（套餐类）**：按 baseURL `https://amr-link.open-design.ai/v1` 识别 `od` 路由，独立 `odprobe` 远程命名空间提供 `refresh` / `status` / `applySelection`；逐模型探活 OpenAI 兼容目录并写回 llm-pi-ai，状态与 `~/.dsh/opendesign-buddy-state.json` 独立存储。选取、自动刷新调度、头部忙碌灯与目录写回均已接入。
+- **新增 OpenDesign Router 供应商（套餐类）**：按 baseURL `https://amr-link.open-design.ai/v1` 识别 `od` 路由，新增 `odRun` / `odAbort` / `odClearLogs` 远程方法，状态经共享 `status().opendesign` 快照提供；逐模型探活 OpenAI 兼容目录并写回 llm-pi-ai，状态与 `~/.dsh/opendesign-buddy-state.json` 独立存储。自动刷新调度、头部忙碌灯与目录写回均已接入。
 - 安装清单 / 打包脚本 / Typert 清单收录 `opendesign.js` 与 `opendesign-methods.js`。
 - 无默认选取变化：默认仍为 `oc / cc / nv`，OpenDesign 需手动勾选。
 

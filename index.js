@@ -50,13 +50,10 @@ import { METHODS } from './methods.js'
 import { mountNvidia, NV_ROUTE } from './nvidia.js'
 import { mountFreeProbe } from './free-probe.js'
 import {
-  DEFAULT_SELECTION,
-  MAX_SELECTION,
-  MIN_SELECTION,
+  PROVIDER_IDS,
   PROVIDER_BY_ID,
   PROVIDERS,
   detectProviders,
-  sanitizeSelection,
 } from './providers.js'
 import { createUsageLedger } from './usage-ledger.js'
 
@@ -604,6 +601,8 @@ export function apply(ctx) {
   let logSeq = 0
   let logEpoch = 0
   let running = false
+  /** True while the all-provider pass is running (including its CC/OD/free legs). */
+  let refreshAllRunning = false
   let progress = null
   let lastResult = null
   let activeAbort = null
@@ -628,8 +627,6 @@ export function apply(ctx) {
   const freePanels = {}
 
   let schedule = sanitizeSchedule(persisted?.schedule)
-  /** The 1-3 providers the reader picked; defaults to cc + oc + nv. */
-  let selection = sanitizeSelection(persisted?.selection, undefined)
   // Sidebar entry toggle (like other plugins' "侧边栏入口"): when off, the
   // quota status light is not rendered in the sidebar footer at all, so it never
   // stacks with sibling footer actions. The Settings block still shows it.
@@ -713,7 +710,6 @@ export function apply(ctx) {
         ogLastRun,
         advertised: lastAdvertised,
         ogExcluded,
-        selection,
       })
       writeFileSync(tmp, body, 'utf8')
       renameSync(tmp, stateFile())
@@ -764,7 +760,7 @@ export function apply(ctx) {
     return {}
   }
 
-  /** Providers detected by baseURL, plus the persisted 1-3 selection. */
+  /** Providers detected by baseURL. Every provider is active at once now. */
   function providersSnapshot() {
     const detected = detectProviders(piAiProviders())
     return {
@@ -780,10 +776,6 @@ export function apply(ctx) {
           configured: !!hit,
         }
       }),
-      selection: [...selection],
-      min: MIN_SELECTION,
-      max: MAX_SELECTION,
-      defaults: [...DEFAULT_SELECTION],
     }
   }
 
@@ -1276,7 +1268,7 @@ export function apply(ctx) {
       // re-checking one later restores it without a re-probe.
       // The advertised filter is belt-and-braces: usableIds is built from `ids`
       // above, but a stale usableIds written by an older code path (e.g. a
-      // selection saved while a retired id still held an ok verdict) must not
+      // persisted catalog while a retired id still held an ok verdict) must not
       // leak a dead model into the catalog either.
       const keptUsable = usableIds.filter((id) => advertisedSet.has(id) && !ogExcluded.includes(id))
       const write = await writeOgCatalog(keptUsable)
@@ -1338,52 +1330,69 @@ export function apply(ctx) {
   }
 
   /**
-   * One refresh covers both subscription routes.
+   * One refresh pass.
    *
-   * The schedule, the header button, the list-only switch and the cancel
-   * button are shared, so "refresh" must not mean "opencode-go only". The
-   * Command Code pass runs after the opencode-go one and reports through the
-   * same log; a failure on either side is named, never silently swallowed. An
-   * explicit cancel skips the second pass, because the user asked for the
-   * whole refresh to stop.
+   * With a `scope` only that provider is refreshed (a provider page's own
+   * button). Without a scope this is the all-provider pass: every configured
+   * provider is refreshed in turn, so the Refresh page and the auto-refresh
+   * schedule no longer depend on a 1-3 selection. A failure on one route is
+   * named and does not stop the next route.
    */
   async function runRefresh(trigger, options = {}) {
     const scope = options.scope || ''
-    const targets = (scope ? [scope] : ['oc', 'cc', 'od', 'nv', 'amd', 'sn'])
-      .filter((id) => PROVIDER_BY_ID.has(id) && selection.includes(id))
-    const results = {}
-    for (const id of targets) {
-      if (disposed) break
-      try {
-        if (id === 'oc') results.oc = await runOgRefresh(trigger, options)
-        else if (id === 'cc') results.cc = cc ? await cc.run({
-          trigger,
-          force: options.force === true,
-          listOnly: schedule.listOnly === true,
-        }) : { ok: false, error: ccMountError || 'Command Code 未挂载' }
-        else if (id === 'od') results.od = od ? await od.refresh() : { ok: false, error: odMountError || 'OpenDesign 探活未挂载' }
-        else {
-          const panel = freePanels[id]
-          results[id] = panel && typeof panel.service.refresh === 'function'
-            ? await panel.service.refresh()
-            : { ok: false, error: `${PROVIDER_BY_ID.get(id).name} 探活未挂载` }
+    if (!scope) {
+      if (refreshAllRunning) {
+        return {
+          ok: false, trigger, at: now(), providers: [],
+          failures: [{ id: 'all', error: '已有刷新任务在运行' }],
+          error: '已有刷新任务在运行',
         }
-      } catch (error) {
-        const message = error?.message ?? String(error)
-        pushLog('warn', `${PROVIDER_BY_ID.get(id).name} 刷新失败：${message}`)
-        results[id] = { ok: false, error: message }
       }
-      if (results[id]?.error === '刷新已取消') break
+      refreshAllRunning = true
     }
-    const failures = Object.entries(results).filter(([, r]) => r && r.ok === false)
-    const ok = targets.length > 0 && failures.length === 0
-    return {
-      ok,
-      trigger,
-      at: now(),
-      providers: Object.keys(results),
-      failures: failures.map(([id, r]) => ({ id, error: r.error })),
-      ...(results.oc || {}),
+    try {
+      // The all-provider pass covers every *configured* provider. A route
+      // that is not configured has nothing to refresh; a scoped pass still
+      // runs so the provider page can show its route error.
+      const configured = scope ? null : detectProviders(piAiProviders())
+      const targets = (scope ? [scope] : PROVIDER_IDS)
+        .filter((id) => PROVIDER_BY_ID.has(id) && (scope || configured.has(id)))
+      const results = {}
+      for (const id of targets) {
+        if (disposed) break
+        try {
+          if (id === 'oc') results.oc = await runOgRefresh(trigger, options)
+          else if (id === 'cc') results.cc = cc ? await cc.run({
+            trigger,
+            force: options.force === true,
+            listOnly: schedule.listOnly === true,
+          }) : { ok: false, error: ccMountError || 'Command Code 未挂载' }
+          else if (id === 'od') results.od = od ? await od.refresh() : { ok: false, error: odMountError || 'OpenDesign 探活未挂载' }
+          else {
+            const panel = freePanels[id]
+            results[id] = panel && typeof panel.service.refresh === 'function'
+              ? await panel.service.refresh()
+              : { ok: false, error: `${PROVIDER_BY_ID.get(id).name} 探活未挂载` }
+          }
+        } catch (error) {
+          const message = error?.message ?? String(error)
+          pushLog('warn', `${PROVIDER_BY_ID.get(id).name} 刷新失败：${message}`)
+          results[id] = { ok: false, error: message }
+        }
+        if (results[id]?.error === '刷新已取消') break
+      }
+      const failures = Object.entries(results).filter(([, r]) => r && r.ok === false)
+      const ok = targets.length > 0 && failures.length === 0
+      return {
+        ok,
+        trigger,
+        at: now(),
+        providers: Object.keys(results),
+        failures: failures.map(([id, r]) => ({ id, error: r.error })),
+        ...(results.oc || {}),
+      }
+    } finally {
+      if (!scope) refreshAllRunning = false
     }
   }
 
@@ -1823,15 +1832,26 @@ export function apply(ctx) {
   const service = {
     /** Start an opencode-go-only refresh (the log page's own button). */
     refresh(force) {
-      if (running) return { started: false, reason: 'running', at: now() }
+      if (running || refreshAllRunning) return { started: false, reason: 'running', at: now() }
       void runRefresh('手动', { force: force === true, scope: 'oc' })
+      return { started: true, at: now() }
+    },
+
+    /** Start an all-provider refresh (the Refresh page's own button). */
+    refreshAll(force) {
+      const ccBusy = cc && typeof cc.status === 'function' && cc.status().running === true
+      const odBusy = od && typeof od.status === 'function' && od.status().running === true
+      if (running || refreshAllRunning || ccBusy || odBusy) {
+        return { started: false, reason: 'running', at: now() }
+      }
+      void runRefresh('手动·全部', { force: force === true })
       return { started: true, at: now() }
     },
 
     /** Start a Command Code-only refresh (the CC page's own button). */
     ccRun(force) {
       if (!cc) return { started: false, reason: ccMountError || 'unmounted', at: now() }
-      if (running || cc.status().running) return { started: false, reason: 'running', at: now() }
+      if (running || refreshAllRunning || cc.status().running) return { started: false, reason: 'running', at: now() }
       void cc.run({ trigger: '手动', force: force === true, listOnly: schedule.listOnly === true })
       return { started: true, at: now() }
     },
@@ -1853,6 +1873,7 @@ export function apply(ctx) {
       if (!od || typeof od.refresh !== 'function') {
         return { started: false, reason: odMountError || 'unmounted', at: now() }
       }
+      if (running || refreshAllRunning) return { started: false, reason: 'running', at: now() }
       // `run()` itself refuses a second concurrent pass, so awaiting it gives
       // both the start signal and the finished summary in one call.
       return od.refresh()
@@ -1877,8 +1898,8 @@ export function apply(ctx) {
       if (key === 'og') {
         // Only ids the provider still advertises — or that are already in the
         // route config — may be written back. A stale `ok` verdict from a
-        // retired model must not resurrect it into the catalog (the selection
-        // UI lists known ids, so a request can legitimately contain one).
+        // retired model must not resurrect it into the catalog (the provider
+        // page lists known ids, so a request can legitimately contain one).
         const known = new Set(lastAdvertised.map((m) => String(m.id)))
         try {
           const { route } = findRouteEntry()
@@ -1930,20 +1951,8 @@ export function apply(ctx) {
       throw new Error(`未知路由 ${key}`)
     },
 
-    /** Provider discovery and selection methods (see methods.js). */
+    /** Provider discovery (see methods.js). All providers are always active. */
     providers() {
-      return providersSnapshot()
-    },
-
-    /** Persist a 1-3 provider selection; only picked providers appear in Settings. */
-    setSelection(ids) {
-      const detected = detectProviders(piAiProviders())
-      const next = sanitizeSelection(ids, detected)
-      if (!Array.isArray(ids) || next.length < MIN_SELECTION) {
-        throw new Error(`请至少选取 ${MIN_SELECTION} 个供应商（最多 ${MAX_SELECTION} 个）`)
-      }
-      selection = next
-      schedulePersist()
       return providersSnapshot()
     },
 
@@ -1958,12 +1967,11 @@ export function apply(ctx) {
       // `running` flag is what keeps the header button honest in that window.
       const ccSnapshot = cc && typeof cc.status === 'function' ? cc.status() : null
       const ccRunning = !!(ccSnapshot && ccSnapshot.running)
-      // The OpenDesign probe is a separate service with its own Remote
-      // namespace (`odprobe`), but the card header's single busy light still
-      // covers every route the reader picked.
+      // The OpenDesign probe is a separate service; the card header's single
+      // busy light still covers every route while any refresh is running.
       const odSnapshot = od && typeof od.status === 'function' ? od.status() : null
       const odRunning = !!(odSnapshot && odSnapshot.running)
-      const busy = running || ccRunning || odRunning
+      const busy = running || refreshAllRunning || ccRunning || odRunning
       const shownProgress = progress
         ? { ...progress }
         : ccRunning && ccSnapshot.progress
@@ -1972,12 +1980,17 @@ export function apply(ctx) {
               done: Number(ccSnapshot.progress.done) || 0,
               total: Number(ccSnapshot.progress.total) || 0,
             }
+          : odRunning && odSnapshot.progress
+            ? {
+                phase: odSnapshot.progress.phase || 'probing',
+                done: Number(odSnapshot.progress.done) || 0,
+                total: Number(odSnapshot.progress.total) || 0,
+              }
           : null
       return {
         // The version is read from package.json once and rides every status
         // snapshot, so the settings card can show it without a second method.
         version: PKG_VERSION,
-        selection: [...selection],
         providers: PROVIDERS.map((p) => ({
           id: p.id, label: p.label, name: p.name, kind: p.kind, base: p.base,
         })),
@@ -2238,7 +2251,7 @@ export function apply(ctx) {
   const tick = () => {
     const ccBusy = cc && typeof cc.status === 'function' && cc.status().running === true
     const odBusy = od && typeof od.status === 'function' && od.status().running === true
-    if (!schedule.enabled || running || ccBusy || odBusy) return
+    if (!schedule.enabled || running || refreshAllRunning || ccBusy || odBusy) return
     // A successful refresh less than two minutes ago already satisfies any
     // schedule slot; do not immediately run a second one.
     if (lastResult && lastResult.ok) {

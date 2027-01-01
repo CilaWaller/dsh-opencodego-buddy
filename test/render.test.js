@@ -151,13 +151,13 @@ function remoteStubs() {
         detected: [
           { id: 'oc', key: 'opencode-go', name: 'OpenCode Go', configured: true },
           { id: 'cc', key: 'commandcode', name: 'Command Code', configured: false },
+          { id: 'od', key: 'opendesign', name: 'OpenDesign', configured: true },
           { id: 'nv', key: 'nvidia', name: 'NVIDIA', configured: true },
           { id: 'amd', key: 'amd', name: 'AMD Developer', configured: true },
           { id: 'sn', key: 'sensenova', name: 'SenseNova', configured: true },
         ],
-        selection: ['oc', 'cc', 'nv'], min: 1, max: 3,
       }),
-      setSelection: async (ids) => ({ detected: [], selection: ids }),
+      refreshAll: async () => ({ started: true }),
       status: async () => ({
         version: '9.9.9',
         running: false,
@@ -188,6 +188,21 @@ function remoteStubs() {
             { id: 'deepseek/deepseek-v4.1-flash', kind: 'ok', ms: 880, status: 200, inConfig: true, note: '' },
             { id: 'z-ai/glm-5.3-flash', kind: 'ok', ms: 1_200, status: 200, inConfig: true, note: '' },
             { id: 'claude-sonnet-5-5', kind: 'dead', ms: 90, status: 400, inConfig: false, note: '400: /messages only' },
+          ],
+        },
+        opendesign: {
+          running: false,
+          progress: null,
+          route: { baseURL: 'https://amr-link.open-design.ai/v1', apiKeyEnv: 'OPENDESIGN_API_KEY', modelCount: 2 },
+          routeError: null,
+          lastRun: {
+            at: new Date().toISOString(), elapsedMs: 1_300, total: 2, ok: 1, dead: 1, slow: 0,
+            count: 1, added: ['deepseek-v4.1-flash'], removed: [], changed: true,
+          },
+          counts: { total: 2, ok: 1, dead: 1, slow: 0, inConfig: 1 },
+          models: [
+            { id: 'deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash', kind: 'ok', ms: 420, status: 200, inConfig: true, note: '' },
+            { id: 'od-dead', name: 'OD Dead', kind: 'dead', ms: 85, status: 403, inConfig: false, note: '403: not available' },
           ],
         },
         schedule: {
@@ -298,7 +313,7 @@ async function loadClient() {
   return { api: factory, sandbox }
 }
 
-test('render: all five pages mount and render content without throwing', async () => {
+test('render: the three pages and every provider in the dropdown render without throwing', async () => {
   const runtime = createRuntime()
   const { api } = await loadClient()
   const remotes = remoteStubs()
@@ -332,42 +347,56 @@ test('render: all five pages mount and render content without throwing', async (
   const root = runtime.mount(runtime.react.createElement(Panel, {}))
   await settle()
 
-  // Every tab, walked by clicking through them the way a reader would, with
-  // the content that identifies that page checked on arrival.
-  const expected = [
-    // The first page is the OpenCode Go model list (auto-discovered), with the
-    // balance below and the refresh log collapsed inside it.
-    ['OC', ['可用', '订阅余额', '刷新日志', '滚动', '42']],
-    ['CC', ['可用', '未写入', 'deepseek/deepseek-v4.1-flash']],
-    ['NV', ['一键探活', '测速', '不可用']],
-    // The next-fire moved from a trailing hint to a first-class row: its
-    // label is the title now, and the schedule hint fills it when disabled.
-    ['刷新', ['自动刷新', '下次自动刷新']],
-    ['用量', ['按路由', '按模型', 'OpenCode Go', 'Command Code', 'NVIDIA', '52', '逐小时', '时', '天', '周']],
+  // Every provider, switched through the Providers page dropdown, with the
+  // content that identifies that page checked on arrival.
+  const expectedProviders = [
+    // OpenCode Go is the default provider: model list, balance and refresh log.
+    ['oc', ['可用', '订阅余额', '刷新日志', '滚动', '42']],
+    ['cc', ['可用', '未写入', 'deepseek/deepseek-v4.1-flash']],
+    ['od', ['可用', '未写入', 'deepseek-v4.1-flash']],
+    ['nv', ['一键探活', '测速', '不可用']],
+    ['amd', ['一键探活']],
+    ['sn', ['一键探活']],
   ]
   const seen = {}
-  for (const [label, fragments] of expected) {
-    const before = runtime.renderCount
-    clickTab(root, label)
-    await settle()
-    assert.ok(runtime.renderCount > before, `clicking ${label} re-renders the panel`)
-    seen[label] = runtime.text(root.output).join(' ')
+  for (const [id, fragments] of expectedProviders) {
+    await selectProvider(root, id)
+    seen[id] = runtime.text(root.output).join(' ')
     for (const fragment of fragments) {
-      assert.ok(seen[label].includes(fragment), `the ${label} page prints "${fragment}"`)
+      assert.ok(seen[id].includes(fragment), `the ${id} page prints "${fragment}"`)
     }
-    assert.doesNotMatch(seen[label], /NaN|undefined|\[object/,
-      `the ${label} page renders no placeholder`)
+    assert.doesNotMatch(seen[id], /NaN|undefined|\[object/,
+      `the ${id} page renders no placeholder`)
   }
 
-  // The balance belongs to the log page only.
-  assert.ok(seen['OC'].includes('v9.9.9'), 'the card header shows the plugin version beside the title')
-  assert.ok(seen['OC'].includes('订阅余额') && !seen['刷新'].includes('订阅余额'),
-    'the balance stays on the model list page')
+  // The remaining two tabs. The next-fire moved from a trailing hint to a
+  // first-class row; the Refresh page also carries refresh-all now.
+  clickTab(root, '刷新')
+  await settle()
+  const refreshText = runtime.text(root.output).join(' ')
+  for (const fragment of ['刷新全部', '自动刷新', '下次自动刷新']) {
+    assert.ok(refreshText.includes(fragment), `the Refresh page prints "${fragment}"`)
+  }
+  clickTab(root, '用量')
+  await settle()
+  const usageText = runtime.text(root.output).join(' ')
+  for (const fragment of ['按路由', '按模型', 'OpenCode Go', 'Command Code', 'OpenDesign',
+    'NVIDIA', 'AMD Developer', 'SenseNova', '52', '逐小时', '时', '天', '周']) {
+    assert.ok(usageText.includes(fragment), `the Usage page prints "${fragment}"`)
+  }
+  for (const [where, text] of [['refresh', refreshText], ['usage', usageText]]) {
+    assert.doesNotMatch(text, /NaN|undefined|\[object/, `the ${where} page renders no placeholder`)
+  }
+
+  // The balance belongs to the OpenCode Go provider page only.
+  assert.ok(seen.oc.includes('v9.9.9'), 'the card header shows the plugin version beside the title')
+  assert.ok(seen.oc.includes('订阅余额') && !refreshText.includes('订阅余额'),
+    'the balance stays on the OpenCode Go provider page')
   // The usage page counts traffic, and says it is not the subscription balance.
-  assert.ok(seen['用量'].includes('52'), 'a measured rate renders')
-  assert.ok(/也非订阅余额/.test(seen['用量']), 'the scope note is present')
+  assert.ok(usageText.includes('52'), 'a measured rate renders')
+  assert.ok(/也非订阅余额/.test(usageText), 'the scope note is present')
   // The failure card was removed from the stat grid.
-  assert.ok(!/今日失败/.test(seen['用量']), 'no failure card on the usage page')
+  assert.ok(!/今日失败/.test(usageText), 'no failure card on the usage page')
 })
 
 test('render: the chart switches span and draws one bar per bucket', async () => {
@@ -460,6 +489,26 @@ function clickTab(root, label) {
   target.props.onClick()
 }
 
+/** Pick a provider from the Providers page dropdown (switching tab if needed). */
+async function selectProvider(root, id) {
+  const findSelect = () => collect(root.output, (node) => (
+    node.type === 'select'
+    && node.props
+    && String(node.props.className || '').includes('ogr-providerSelect')
+      ? [node]
+      : []
+  ))[0]
+  let select = findSelect()
+  if (!select) {
+    clickTab(root, '供应商')
+    await settle()
+    select = findSelect()
+  }
+  assert.ok(select, 'the provider dropdown exists')
+  select.props.onChange({ target: { value: id } })
+  await settle()
+}
+
 function collect(node, visit) {
   if (node === null || node === undefined) return []
   if (Array.isArray(node)) { return node.flatMap((child) => collect(child, visit)) }
@@ -545,8 +594,7 @@ test('render: a stale host route table degrades instead of breaking either page'
 
   // The probe page must still work: its own data answers, and the speed column
   // simply reads "—" rather than turning the page into an error.
-  clickTab(root, 'NV')
-  await settle()
+  await selectProvider(root, 'nv')
   const nvidiaText = runtime.text(root.output).join(' ')
   assert.ok(nvidiaText.includes('一键探活'), 'the probe page still renders')
   assert.ok(!/HTTP 404/.test(nvidiaText), 'no transport error on the probe page')
@@ -645,7 +693,6 @@ test('render: the OpenCode Go speed column reports ledger history, not the probe
   await apply(ctx)
   const Panel = registered.find((entry) => entry.meta.name === 'settings.section').Component
   const root = runtime.mount(runtime.react.createElement(Panel, {}))
-  clickTab(root, 'OC')
   await settle()
   await settle()
 
